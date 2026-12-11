@@ -26,6 +26,9 @@ export default function TriageView({ user, onOpen, onChanged }: {
     available_documents: '',
   });
   const isClient = user.role === 'cliente';
+  const [consent, setConsent] = useState(false);
+  const [welcome, setWelcome] = useState<any>(null);
+  useEffect(() => { api.welcome('portal').then(setWelcome).catch(() => {}); }, []);
 
   const load = useCallback(async () => {
     const data = await api.triages();
@@ -42,6 +45,7 @@ export default function TriageView({ user, onOpen, onChanged }: {
         company: form.company, client_name: form.client_name,
         event_date: form.event_date || null, start_date: form.start_date || null,
         monthly_salary: form.monthly_salary ? Number(form.monthly_salary) : null,
+        consent_accepted: consent, channel: 'portal',
         available_documents: form.available_documents.split(',')
           .map((s) => s.trim()).filter(Boolean),
       });
@@ -115,8 +119,19 @@ export default function TriageView({ user, onOpen, onChanged }: {
               onChange={(e) => setForm({ ...form, available_documents: e.target.value })} />
           </label>
         </div>
-        <button className="primary" type="submit">
-          {isClient ? 'Enviar consulta' : 'Triar consulta'}
+        <section className="panel stack">
+          <h3>Bienvenida y consentimiento previo</h3>
+          <p className="small" style={{ whiteSpace: 'pre-wrap' }}>
+            {welcome?.welcome ?? 'Antes de recoger su relato necesitamos su autorización expresa.'}
+          </p>
+          <label>
+            <input type="checkbox" checked={consent}
+              onChange={(e) => setConsent(e.target.checked)} />{' '}
+            {isClient ? 'Acepto expresamente' : 'El cliente ha aceptado expresamente (ACEPTO)'}
+          </label>
+        </section>
+        <button className="primary" type="submit" disabled={!consent}>
+          {isClient ? 'Acepto y envío mi consulta' : 'Triar consulta con consentimiento'}
         </button>
       </form>
 

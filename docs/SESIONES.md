@@ -315,3 +315,11 @@
   desbloqueo consulta completa e intake→estudio, datos factura, recordatorio
   propuesto sin enviar. Sin pagos ni números reales. UI en resumen del
   expediente y portal. Detalle en docs/BILLING.md.
+
+## 11 dic 2026 — Bienvenida, cumplimiento y escritos juzgado
+- Bienvenida con consentimiento expreso previo en WhatsApp/correo/portal:
+  sin ACEPTO no hay triaje ni petición de documentos; prueba versionada.
+- Checklist legal operativa en Privacidad/`/compliance`, con bloqueantes
+  honestos antes de datos reales. Sin afirmar cumplimiento absoluto.
+- Escritos PDF/DOCX formato juzgado A4/Times/paginación, ampliación y
+  otrosí. Detalle en docs/BIENVENIDA-CUMPLIMIENTO-ESCRITOS.md.

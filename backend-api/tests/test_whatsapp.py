@@ -151,10 +151,10 @@ def test_webhook_crea_conversacion_y_cliente_no_accede(client, monkeypatch):
         "Content-Type": "application/json", "X-Hub-Signature-256": sig})
     assert res.status_code == 200, res.text
     assert res.json()["received"] == 1
-    assert res.json()["items"][0]["state"] == "esperando_documentos"
+    assert res.json()["items"][0]["state"] == "nuevo"  # bienvenida: sin ACEPTO no hay triaje
     h = _login(client)
     convs = client.get("/api/v2/whatsapp/conversations", headers=h).json()
-    assert convs and convs[0]["checklist"]
+    assert convs and convs[0]["checklist"] == []  # sin consentimiento no se pide documentación
     hc = _login(client, "cliente@demo.lawlab")
     assert client.get("/api/v2/whatsapp/conversations",
                       headers=hc).status_code == 403

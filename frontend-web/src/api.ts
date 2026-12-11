@@ -124,8 +124,8 @@ export const api = {
     request<any>('/api/v2/inbox/import', { method: 'POST', body: JSON.stringify(data) }),
   inboxPaste: (data: Record<string, unknown>) =>
     request<any>('/api/v2/inbox/paste', { method: 'POST', body: JSON.stringify(data) }),
-  inboxEmailImport: (raw: string) =>
-    request<any>('/api/v2/inbox/email/import', { method: 'POST', body: JSON.stringify({ raw }) }),
+  inboxEmailImport: (raw: string, consent_confirmed=false) =>
+    request<any>('/api/v2/inbox/email/import', { method: 'POST', body: JSON.stringify({ raw, consent_confirmed }) }),
   inboxRestore: (id: string) =>
     request<any>(`/api/v2/inbox/${id}/restore`, { method: 'POST' }),
   inboxDecision: (id: string, data: Record<string, unknown>) =>
@@ -175,6 +175,8 @@ export const api = {
   whatsappReplyDecision: (id: string, msgId: string, data: Record<string, unknown>) =>
     request<any>(`/api/v2/whatsapp/conversations/${id}/replies/${msgId}/decision`,
       { method: 'POST', body: JSON.stringify(data) }),
+  welcome: (channel='portal') => request<any>(`/api/v2/welcome?channel=${channel}`),
+  compliance: () => request<any>('/api/v2/compliance'),
   privacyOverview: () => request<any>('/api/v2/privacy/overview'),
   privacyMe: () => request<any>('/api/v2/privacy/me'),
   privacyConsent: (data: Record<string, unknown>) =>

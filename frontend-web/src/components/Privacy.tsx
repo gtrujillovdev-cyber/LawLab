@@ -100,6 +100,8 @@ export default function Privacy() {
   const [notice, setNotice] = useState('');
   const [partyId, setPartyId] = useState('');
   const [incident, setIncident] = useState('');
+  const [comp, setComp] = useState<any>(null);
+  useEffect(() => { api.compliance().then(setComp).catch(() => {}); }, []);
   const load = useCallback(() => {
     api.privacyOverview().then((data) => {
       setOv(data);
@@ -117,6 +119,17 @@ export default function Privacy() {
   return (
     <div className="stack">
       {notice && <p className="review-notice">{notice}</p>}
+      <section className="panel">
+        <h2>Cumplimiento: checklist operativa</h2>
+        <p className="muted small">{comp?.notice}</p>
+        {(comp?.items ?? []).map((i: any) => (
+          <div className="doc-row" key={i.code}>
+            <div><strong>{i.title}</strong>
+              <p className="muted small">{i.note}</p></div>
+            <span className="muted">{i.status}{i.blocking ? ' · bloqueante' : ''}</span>
+          </div>
+        ))}
+      </section>
       <section className="panel">
         <h2>Registro de tratamientos</h2>
         {ov.treatments.map((t: any) => (

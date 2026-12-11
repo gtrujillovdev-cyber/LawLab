@@ -1140,6 +1140,7 @@ def create_firm_platform(payload: FirmCreateRequest,
 # Al cliente: solo acuse, documentos pedidos y próximos pasos.
 
 from . import triage as _triage
+from . import welcome as _welcome
 
 
 class TriageRequest(BaseModel):
@@ -1152,6 +1153,8 @@ class TriageRequest(BaseModel):
     start_date: Optional[str] = None
     monthly_salary: Optional[float] = None
     available_documents: List[str] = Field(default_factory=list)
+    consent_accepted: bool = False
+    channel: str = "portal"
 
 
 class TriageDecision(BaseModel):
@@ -1199,12 +1202,28 @@ def _safe_triage(row):
             "created_at": row["created_at"]}
 
 
+@router.get("/welcome")
+def welcome(channel: str = "portal", user: dict = Depends(current_user)):
+    return _welcome.payload(user.get("firm_name") or "el despacho", channel)
+
+
+@router.get("/compliance")
+def compliance(user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    return _welcome.compliance()
+
+
 @router.post("/triage", status_code=201)
 def create_triage(payload: TriageRequest, user: dict = Depends(current_user)):
     if len(payload.narrative.strip()) < 20:
         raise HTTPException(422, "Cuéntenos qué ha pasado (mín. 20 caracteres).")
     conn = store.connect()
     try:
+        party_hint = user.get("party_id") if user["role"] == "cliente" else payload.client_party_id
+        if not payload.consent_accepted and not _welcome.has_consent(
+                conn, user["firm_id"], payload.channel, party_hint):
+            raise HTTPException(403, {"error": "consentimiento_previo_requerido",
+                "welcome": _welcome.payload(user.get("firm_name") or "el despacho", payload.channel)})
         store.ensure_seed_holidays(conn, user["firm_id"])
         holidays = store.list_holidays(conn, user["firm_id"])
         data = payload.model_dump()
@@ -1236,6 +1255,10 @@ def create_triage(payload: TriageRequest, user: dict = Depends(current_user)):
             conn, user["firm_id"], title, analysis["matter_type"], "intake",
             client_party_id, opposing_id, None,
             "Consulta nueva en triaje; análisis interno pendiente de revisión.")
+        if payload.consent_accepted:
+            _welcome.record(conn, user, payload.channel, client_party_id,
+                            proof="aceptacion_expresa_" + payload.channel,
+                            firm_name=user.get("firm_name") or "el despacho")
         row = store.create_triage(conn, user["firm_id"], matter["id"],
                                   client_party_id, user["id"], source,
                                   data, analysis)
@@ -1357,6 +1380,7 @@ class InboxImportRequest(BaseModel):
     company: str = ""
     event_date: Optional[str] = None
     available_documents: List[str] = Field(default_factory=list)
+    consent_confirmed: bool = False
 
 
 class InboxDecision(BaseModel):
@@ -1370,8 +1394,17 @@ def _ingest(payload: InboxImportRequest, user: dict):
         raise HTTPException(422, "Mensaje vacío.")
     if payload.channel not in ("email", "portal", "webhook", "import", "whatsapp"):
         raise HTTPException(422, "Canal no válido.")
+    if not payload.consent_confirmed:
+        raise HTTPException(403, {"error": "consentimiento_previo_requerido",
+            "welcome": _welcome.payload(user.get("firm_name") or "el despacho",
+                payload.channel if payload.channel in _welcome.CHANNELS else "portal")})
     conn = store.connect()
     try:
+        _welcome.record(conn, user,
+            payload.channel if payload.channel in _welcome.CHANNELS else "portal",
+            contact=payload.sender_email or payload.sender_name,
+            proof="consentimiento_confirmado_en_ingesta",
+            firm_name=user.get("firm_name") or "el despacho")
         item, duplicate = _inbox.ingest(conn, user, payload.model_dump(),
                                         citations_fn=_triage_citations)
         conn.commit()
@@ -1401,7 +1434,7 @@ def inbox_simulate(user: dict = Depends(current_user)):
     try:
         items = []
         for payload in _inbox.SIMULATED:
-            item, duplicate = _inbox.ingest(conn, user, dict(payload),
+            item, duplicate = _inbox.ingest(conn, user, {**payload, "consent_confirmed": True},
                                             citations_fn=_triage_citations)
             items.append({**item, "duplicate": duplicate})
         conn.commit()
@@ -1463,17 +1496,19 @@ class PasteRequest(BaseModel):
     text: str
     channel: str = "whatsapp"
     sender_name: str = ""
+    consent_confirmed: bool = False
 
 
 class EmailImportRequest(BaseModel):
     raw: str
+    consent_confirmed: bool = False
 
 
 @router.post("/inbox/paste", status_code=201)
 def inbox_paste(payload: PasteRequest, user: dict = Depends(current_user)):
     parsed = _channels.parse_paste(payload.text, payload.channel,
                                    payload.sender_name)
-    return _ingest(InboxImportRequest(**parsed), user)
+    return _ingest(InboxImportRequest(**parsed, consent_confirmed=payload.consent_confirmed), user)
 
 
 @router.post("/inbox/email/import", status_code=201)
@@ -1496,7 +1531,7 @@ def inbox_email_import(payload: EmailImportRequest,
                                        "reasons": reasons}}
         finally:
             conn.close()
-    item = _ingest(InboxImportRequest(**parsed), user)
+    item = _ingest(InboxImportRequest(**parsed, consent_confirmed=payload.consent_confirmed), user)
     return {**item, "classification": {"is_client_query": True,
                                        "reasons": reasons}}
 
@@ -1567,7 +1602,7 @@ async def whatsapp_webhook(request: Request):
                 "body": parsed["body"],
                 "external_id": parsed.get("external_id", ""),
                 "received_at": parsed.get("received_at"),
-                "opt_in": True}, citations_fn=_triage_citations)
+                "opt_in": False}, citations_fn=_triage_citations)
             if parsed.get("kind") in ("document", "image", "audio",
                                       "video"):
                 media = parsed.get("media") or {}

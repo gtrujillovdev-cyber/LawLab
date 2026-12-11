@@ -19,6 +19,7 @@ KINDS = {
     "demanda_despido": "Demanda por despido",
     "reclamacion_cantidad": "Demanda de reclamación de cantidad",
     "escrito_general": "Escrito de primera instancia",
+    "ampliacion_demanda": "Ampliación de demanda",
 }
 PEND = "[PENDIENTE: {}]"
 
@@ -50,6 +51,8 @@ def _kinds_for(matter, analysis):
         kinds = ["papeleta_conciliacion", "demanda_despido"]
         if "salarios_impagados" in flags:
             kinds.append("reclamacion_cantidad")
+        if flags & {"informe_itss", "cesion_ilegal"}:
+            kinds.append("ampliacion_demanda")
         return kinds
     if category == "cantidad":
         return ["papeleta_conciliacion", "reclamacion_cantidad"]
@@ -156,8 +159,15 @@ def _render(kind, matter, analysis, calc, documents, citations):
     else:
         lines.append("SUPLICO: se estime la pretensión "
                      + PEND.format("pretensión concreta") + ".")
-    lines += ["", f"En {PEND.format('ciudad')}, a {date.today().isoformat()}.",
-              "", f"Firma: {PEND.format('abogado colegiado')}"]
+    lines += ["", "## OTROSÍ DIGO", "",
+              "Que, a efectos de notificaciones, se designa el domicilio "
+              f"profesional {PEND.format('domicilio profesional y correo')}, "
+              "solicitando se tengan por hechas las manifestaciones "
+              "anteriores y se acuerde lo procedente en Derecho.", "",
+              "Es justicia que pido.", "",
+              f"En {PEND.format('ciudad')}, a {date.today().isoformat()}.",
+              "", "", "Fdo.: " + PEND.format("abogado/a colegiado/a y n.º de colegiación"),
+              "", PEND.format("firma del cliente si procede")]
     return "\n".join(lines)
 
 
@@ -285,14 +295,75 @@ def decide(conn, user, draft_id, decision, edited_body=""):
     return get_draft(conn, user["firm_id"], draft_id)
 
 
+
+# --- Exportación formato juzgado -------------------------------------------
+# A4, márgenes amplios, serif legible (Times), interlineado generoso,
+# texto justificado, encabezados en mayúsculas y paginación. Estructura
+# tomada de modelos anonimizados de despacho: encabezado al órgano,
+# comparecencia, hechos numerados, fundamentos, prueba, suplico, otrosí
+# y firma. Sin copiar datos ni texto de casos reales.
+
+def _blocks(body):
+    out = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("# "):
+            out.append(("title", line[2:].strip()))
+        elif line.startswith("## "):
+            out.append(("heading", line[3:].strip()))
+        elif line.startswith("**") and line.endswith("**"):
+            out.append(("court", line.strip("*").strip()))
+        elif line.startswith("- "):
+            out.append(("bullet", line[2:].strip()))
+        else:
+            out.append(("para", line.replace("**", "")))
+    return out
+
+
 def export_docx(body):
-    paragraphs = "".join(
-        f"<w:p><w:r><w:t xml:space=\"preserve\">{escape(line)}</w:t></w:r></w:p>"
-        for line in body.splitlines())
+    def esc(t):
+        return escape(t)
+    paras = []
+    for kind, text in _blocks(body):
+        if kind == "title":
+            paras.append(
+                '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="240"/>'
+                '</w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/>'
+                '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'
+                f'</w:rPr><w:t xml:space="preserve">{esc(text)}</w:t></w:r></w:p>')
+        elif kind in ("heading", "court"):
+            paras.append(
+                '<w:p><w:pPr><w:spacing w:before="300" w:after="160"/>'
+                '<w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="24"/>'
+                '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'
+                f'</w:rPr><w:t xml:space="preserve">{esc(text)}</w:t></w:r></w:p>')
+        else:
+            paras.append(
+                '<w:p><w:pPr><w:jc w:val="both"/>'
+                '<w:spacing w:line="360" w:lineRule="auto" w:after="140"/>'
+                '<w:ind w:firstLine="420"/></w:pPr><w:r><w:rPr>'
+                '<w:sz w:val="24"/>'
+                '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'
+                f'</w:rPr><w:t xml:space="preserve">{esc(text)}</w:t></w:r></w:p>')
+    sect = ('<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+            '<w:pgMar w:top="1418" w:right="1418" w:bottom="1418" '
+            'w:left="1701" w:header="708" w:footer="708"/>'
+            '<w:footerReference w:type="default" r:id="rId2"/></w:sectPr>')
     document = ('<?xml version="1.0" encoding="UTF-8"?>'
                 '<w:document xmlns:w="http://schemas.openxmlformats.org/'
-                f'wordprocessingml/2006/main"><w:body>{paragraphs}</w:body>'
-                '</w:document>')
+                'wordprocessingml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/'
+                f'2006/relationships"><w:body>{"".join(paras)}{sect}'
+                '</w:body></w:document>')
+    footer = ('<?xml version="1.0" encoding="UTF-8"?>'
+              '<w:ftr xmlns:w="http://schemas.openxmlformats.org/'
+              'wordprocessingml/2006/main"><w:p><w:pPr>'
+              '<w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/>'
+              '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'
+              '</w:rPr><w:t>Página </w:t></w:r>'
+              '<w:fldSimple w:instr=" PAGE "/></w:p></w:ftr>')
     types = ('<?xml version="1.0" encoding="UTF-8"?>'
              '<Types xmlns="http://schemas.openxmlformats.org/package/2006/'
              'content-types"><Default Extension="rels" ContentType='
@@ -300,61 +371,104 @@ def export_docx(body):
              '<Default Extension="xml" ContentType="application/xml"/>'
              '<Override PartName="/word/document.xml" ContentType='
              '"application/vnd.openxmlformats-officedocument.wordprocessingml'
-             '.document.main+xml"/></Types>')
+             '.document.main+xml"/>'
+             '<Override PartName="/word/footer1.xml" ContentType='
+             '"application/vnd.openxmlformats-officedocument.wordprocessingml'
+             '.footer+xml"/></Types>')
     rels = ('<?xml version="1.0" encoding="UTF-8"?>'
             '<Relationships xmlns="http://schemas.openxmlformats.org/'
             'package/2006/relationships"><Relationship Id="rId1" Type='
             '"http://schemas.openxmlformats.org/officeDocument/2006/'
             'relationships/officeDocument" Target="word/document.xml"/>'
             '</Relationships>')
+    doc_rels = ('<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/'
+                'package/2006/relationships"><Relationship Id="rId2" Type='
+                '"http://schemas.openxmlformats.org/officeDocument/2006/'
+                'relationships/footer" Target="footer1.xml"/></Relationships>')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", types)
         z.writestr("_rels/.rels", rels)
         z.writestr("word/document.xml", document)
+        z.writestr("word/footer1.xml", footer)
+        z.writestr("word/_rels/document.xml.rels", doc_rels)
     return buf.getvalue()
 
 
+def _wrap(text, width=82):
+    words, lines, cur = text.split(), [], ""
+    for word in words:
+        if len(cur) + len(word) + 1 > width and cur:
+            lines.append(cur); cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
 def export_pdf(body):
-    lines = []
-    for raw in body.splitlines():
-        text = raw.replace("#", "").replace("*", "")
-        while len(text) > 95:
-            lines.append(text[:95]); text = text[95:]
-        lines.append(text)
-    pages = [lines[i:i + 48] for i in range(0, max(len(lines), 1), 48)]
-    objects, offsets = [], []
+    # A4 595x842; márgenes izq 85, der 70, sup 75, inf 70; Times 12/18.
+    rendered = []  # (font, size, text, space_before)
+    for kind, text in _blocks(body):
+        if kind == "title":
+            for line in _wrap(text, 58):
+                rendered.append(("F2", 14, line, 0))
+            rendered.append(("F1", 12, "", 10))
+        elif kind in ("heading", "court"):
+            for line in _wrap(text, 76):
+                rendered.append(("F2", 12, line, 14))
+        else:
+            for line in _wrap(text, 82):
+                rendered.append(("F1", 12, line, 0))
+            rendered.append(("F1", 12, "", 6))
+    pages, page, y = [], [], 767
+    for font, size, text, before in rendered:
+        step = 18 + before
+        if y - step < 78 and page:
+            pages.append(page); page, y = [], 767
+        y -= step
+        page.append((font, size, text, y))
+    if page or not pages:
+        pages.append(page)
+    objects = []
 
     def add(content):
         objects.append(content if isinstance(content, bytes)
-                       else content.encode("latin-1", "replace"))
+                       else content.encode("cp1252", "replace"))
         return len(objects)
 
-    font_id = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    page_ids = []
-    for page in pages:
-        stream = ["BT /F1 10 Tf 50 800 Td 14 TL"]
-        for line in page:
-            safe = line.replace("\\", "\\\\").replace("(", "\\(") \
-                       .replace(")", "\\)")
-            stream.append(f"({safe}) Tj T*")
-        stream.append("ET")
-        data = "\n".join(stream).encode("latin-1", "replace")
-        content_id = add(b"<< /Length " + str(len(data)).encode() +
-                         b" >>\nstream\n" + data + b"\nendstream")
-        page_ids.append((content_id, None))
-    pages_placeholder = len(objects) + len(page_ids) + 1
-    real_page_ids = []
-    for content_id, _ in page_ids:
-        real_page_ids.append(add(
-            f"<< /Type /Page /Parent {pages_placeholder} 0 R "
-            f"/MediaBox [0 0 595 842] /Contents {content_id} 0 R "
-            f"/Resources << /Font << /F1 {font_id} 0 R >> >> >>"))
+    def safe(t):
+        return t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman "
+             "/Encoding /WinAnsiEncoding >>")
+    f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold "
+             "/Encoding /WinAnsiEncoding >>")
+    content_ids = []
+    total = len(pages)
+    for idx, page in enumerate(pages, 1):
+        stream = []
+        for font, size, text, yy in page:
+            if text:
+                stream.append(f"BT /{font} {size} Tf 85 {yy} Td "
+                              f"({safe(text)}) Tj ET")
+        footer = f"Página {idx} de {total}"
+        stream.append(f"BT /F1 9 Tf 270 42 Td ({safe(footer)}) Tj ET")
+        data = "\n".join(stream).encode("cp1252", "replace")
+        content_ids.append(add(b"<< /Length " + str(len(data)).encode() +
+                               b" >>\nstream\n" + data + b"\nendstream"))
+    pages_placeholder = len(objects) + len(content_ids) + 1
+    page_ids = [add(f"<< /Type /Page /Parent {pages_placeholder} 0 R "
+                    f"/MediaBox [0 0 595 842] /Contents {cid} 0 R "
+                    f"/Resources << /Font << /F1 {f1} 0 R /F2 {f2} 0 R >> >> >>")
+                for cid in content_ids]
     pages_id = add(f"<< /Type /Pages /Kids "
-                   f"[{' '.join(f'{i} 0 R' for i in real_page_ids)}] "
-                   f"/Count {len(real_page_ids)} >>")
+                   f"[{' '.join(f'{i} 0 R' for i in page_ids)}] "
+                   f"/Count {len(page_ids)} >>")
     catalog_id = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
-    out = bytearray(b"%PDF-1.4\n")
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
     for i, content in enumerate(objects, 1):
         offsets.append(len(out))
         out += f"{i} 0 obj\n".encode() + content + b"\nendobj\n"
@@ -366,3 +480,4 @@ def export_pdf(body):
     out += (f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R >>"
             f"\nstartxref\n{xref}\n%%EOF").encode()
     return bytes(out)
+

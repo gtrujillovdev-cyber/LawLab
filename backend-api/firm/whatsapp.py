@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import inbox as _inbox
 from . import privacy as _privacy
+from . import welcome as _welcome
 from . import store, triage as _triage
 
 STATES = ("nuevo", "triaje", "esperando_documentos", "en_revision_abogado",
@@ -325,6 +326,31 @@ def start_or_update(conn, user, payload, citations_fn=None, now=None):
                     "wa_conversation", conv["id"], "")
         return get_conversation(conn, firm_id, conv["id"]), created
 
+    accepted = norm.strip() in ("acepto", "aceptar", "si acepto", "sí acepto")
+    if accepted and not conv.get("opted_out"):
+        conn.execute("UPDATE wa_conversations SET opt_in=1, opt_in_at=? WHERE id=?",
+                     (_iso(now), conv["id"])); conv["opt_in"] = 1
+        _welcome.record(conn, user, "whatsapp", conv.get("client_party_id"),
+                        contact=wa_id, proof="whatsapp_acepto",
+                        firm_name=user.get("firm_name") or "el despacho")
+        if conv.get("matter_id"):
+            _draft_reply(conn, conv, "Gracias, autorización registrada. Seguimos con su consulta.", "acuse")
+            return get_conversation(conn, firm_id, conv["id"]), created
+        prev = store._rows(conn.execute(
+            "SELECT body FROM wa_messages WHERE conversation_id=? AND direction='in' "
+            "ORDER BY created_at DESC", (conv["id"],)))
+        body = next((m["body"] for m in prev if _inbox._norm(m["body"]).strip()
+                     not in ("acepto", "aceptar", "si acepto", "sí acepto")), body)
+        if body.strip().lower() in ("acepto", "aceptar"):
+            _draft_reply(conn, conv, "Gracias, autorización registrada. Ahora cuéntenos qué ha pasado.", "acuse")
+            return get_conversation(conn, firm_id, conv["id"]), created
+    if not conv.get("opt_in"):
+        _set_state(conn, conv, "nuevo")
+        _draft_reply(conn, conv, _welcome.welcome_text(
+            user.get("firm_name") or "el despacho", "whatsapp"), "acuse", "bienvenida_consentimiento")
+        store.audit(conn, firm_id, user["id"], "whatsapp_welcome_consent_pending",
+                    "wa_conversation", conv["id"], _welcome.VERSION)
+        return get_conversation(conn, firm_id, conv["id"]), created
     if created or not conv.get("matter_id"):
         _set_state(conn, conv, "triaje")
         item, _dup = _inbox.ingest(conn, user, {

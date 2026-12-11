@@ -42,3 +42,6 @@
 - **Billing (11 dic 2026):** primera consulta y triaje gratuitos; Bizum solo
   al tomar contacto con el abogado y confirmación manual antes de
   desbloquear. Nada se cobra ni se envía automáticamente.
+- **Consentimiento previo (11 dic 2026):** bienvenida e información antes
+  de relato/documentos; sin aceptación registrada no hay triaje completo.
+  Escritos con formato de juzgado y revisión visual; firma del abogado.

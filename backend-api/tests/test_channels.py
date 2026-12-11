@@ -30,13 +30,13 @@ def test_paste_whatsapp_dedupe_y_triaje(client):
     text = ("[11/12/26, 10:32] Ana Ficticia: Me han despedido estando de "
             "baja y me deben salarios. ¿Qué puedo hacer?")
     res = client.post("/api/v2/inbox/paste", headers=h,
-                      json={"text": text, "channel": "whatsapp"})
+                      json={"text": text, "channel": "whatsapp", "consent_confirmed": True})
     assert res.status_code == 201, res.text
     item = res.json()
     assert item["channel"] == "whatsapp" and item["triage_id"]
     assert item["proposal"]["sent_external"] is False
     again = client.post("/api/v2/inbox/paste", headers=h,
-                        json={"text": text, "channel": "whatsapp"})
+                        json={"text": text, "channel": "whatsapp", "consent_confirmed": True})
     assert again.json()["duplicate"] is True
 
 
@@ -61,7 +61,7 @@ Aprovecha la oferta. Unsubscribe para darte de baja.
 def test_email_consulta_triaje_y_ruido_descartable(client):
     h = _login(client)
     ok = client.post("/api/v2/inbox/email/import", headers=h,
-                     json={"raw": EML_CONSULTA})
+                     json={"raw": EML_CONSULTA, "consent_confirmed": True})
     assert ok.status_code == 201, ok.text
     assert ok.json()["classification"]["is_client_query"] is True
     assert ok.json()["triage_id"]

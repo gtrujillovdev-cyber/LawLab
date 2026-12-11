@@ -71,7 +71,7 @@ def test_client_triage_is_safe_and_lawyer_sees_cited_file(client):
     effects = (date.today() - timedelta(days=2)).isoformat()
     created = client.post("/api/v2/triage", headers=cliente, json={
         "narrative": NARRATIVE, "company": "Empresa Ficticia SL",
-        "event_date": effects, "available_documents": ["nóminas"]})
+        "event_date": effects, "available_documents": ["nóminas"], "consent_accepted": True})
     assert created.status_code == 201, created.text
     safe = created.json()
     for forbidden in ("analysis", "flags", "deadline_potential", "legal"):

@@ -31,6 +31,7 @@ export default function InboxAssistant({ user, onOpen }: {
   const [notice, setNotice] = useState('');
   const [paste, setPaste] = useState('');
   const [eml, setEml] = useState('');
+  const [consent, setConsent] = useState(false);
 
   const load = useCallback(async () => {
     const [list, dig] = await Promise.all([api.inbox(), api.inboxDigest()]);
@@ -54,6 +55,12 @@ export default function InboxAssistant({ user, onOpen }: {
         </p>
         <p className="muted small">El asistente ingiere, tria y propone.
           Nada se envía hasta que el abogado firma.</p>
+        <label>
+          <input type="checkbox" checked={consent}
+            onChange={(e) => setConsent(e.target.checked)} />{' '}
+          El cliente recibió la bienvenida y aceptó expresamente antes de
+          contar su caso o enviar documentos.
+        </label>
         <div>
           <button className="primary" onClick={() => act(
             () => api.inboxSimulate(), 'Mensajes simulados ingeridos.')}>
@@ -64,7 +71,7 @@ export default function InboxAssistant({ user, onOpen }: {
 
       <form className="panel form" onSubmit={(e) => {
         e.preventDefault();
-        act(() => api.inboxImport(form), 'Mensaje ingerido y triado.');
+        act(() => api.inboxImport({ ...form, consent_confirmed: consent }), 'Mensaje ingerido y triado.');
         setForm({ ...form, subject: '', body: '' });
       }}>
         <h3>Ingerir mensaje (email / portal / import)</h3>
@@ -91,7 +98,7 @@ export default function InboxAssistant({ user, onOpen }: {
 
       <form className="panel form" onSubmit={(e) => {
         e.preventDefault();
-        act(() => api.inboxPaste({ text: paste, channel: 'whatsapp' }),
+        act(() => api.inboxPaste({ text: paste, channel: 'whatsapp', consent_confirmed: consent }),
           'Pegado ingerido y triado.');
         setPaste('');
       }}>
@@ -103,7 +110,7 @@ export default function InboxAssistant({ user, onOpen }: {
 
       <form className="panel form" onSubmit={(e) => {
         e.preventDefault();
-        act(() => api.inboxEmailImport(eml),
+        act(() => api.inboxEmailImport(eml, consent),
           'Correo clasificado: consulta a triaje o descartable revisable.');
         setEml('');
       }}>
