@@ -39,3 +39,6 @@
   CENDOJ/IA. Bases/retenciones orientativas hasta validación abogado/DPD
   de Bores; cifrado en reposo y backups cifrados son requisito previo a
   datos reales, no se fingen en la demo.
+- **Billing (11 dic 2026):** primera consulta y triaje gratuitos; Bizum solo
+  al tomar contacto con el abogado y confirmación manual antes de
+  desbloquear. Nada se cobra ni se envía automáticamente.

@@ -428,6 +428,13 @@ def export_party(conn, user, party_id, matter_id=None):
                 (user["firm_id"], m["id"]))),
             "calculations": store.list_calculations(conn, m["id"]),
             "fees": store.list_fee_entries(conn, user["firm_id"], m["id"]),
+            "billing": (store._rows(conn.execute(
+                "SELECT concept,amount_cents,currency,method,contact_channel,"
+                "status,reference,requested_at,received_at,receipt_number,"
+                "invoice_name,invoice_tax_id,invoice_address,invoice_email "
+                "FROM billing_payments WHERE firm_id=? AND matter_id=? "
+                "ORDER BY created_at", (user["firm_id"], m["id"])))
+                if _table(conn, "billing_payments") else []),
             "legal_hold": matter_hold(conn, user["firm_id"], m["id"]),
         })
     extra = {}

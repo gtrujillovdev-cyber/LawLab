@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from services.calculator import calculate_spanish_severance
 from services.confirmation import validate_confirmed_case
 
+from . import billing as _billing
 from . import privacy as _privacy
 from . import store
 from .security import hash_token, new_session_token, verify_password
@@ -286,6 +287,7 @@ def matter_detail(matter_id: str, user: dict = Depends(current_user)):
                 for d in store.list_deadlines(conn, user["firm_id"], matter_id)]
             safe["document_requests"] = store.list_document_requests(
                 conn, user["firm_id"], matter_id)
+            safe["billing"] = _billing.summary(conn, user["firm_id"], matter_id)
             safe["next_steps"] = _client_next_steps(safe)
             safe["unread_count"] = sum(
                 1 for m in store.unread_messages(conn, user["firm_id"], user["id"],
@@ -303,6 +305,7 @@ def matter_detail(matter_id: str, user: dict = Depends(current_user)):
         matter["unread_count"] = sum(
             1 for m in store.unread_messages(conn, user["firm_id"], user["id"])
             if m["matter_id"] == matter_id)
+        matter["billing"] = _billing.summary(conn, user["firm_id"], matter_id)
         return matter
     finally:
         conn.close()
@@ -2144,3 +2147,108 @@ def privacy_pseudonymize(payload: PseudonymizeRequest,
                     "sustituidos: " + ",".join(result["replaced"]))
         return result
     return _privacy_conn(fn)
+
+
+# --- Billing simulado Bizum (primera consulta/triaje gratuita) ---
+class BillingRequest(BaseModel):
+    amount_cents: int = Field(gt=0)
+    contact_channel: str
+    concept: str = "Consulta con abogado"
+    expiry_days: int = 7
+
+
+class InvoiceDataRequest(BaseModel):
+    invoice_name: str = ""
+    invoice_tax_id: str = ""
+    invoice_address: str = ""
+    invoice_email: str = ""
+
+
+def _billing_action(user, payment_id, action, fn):
+    _require(user, ("abogado", "equipo", "administracion"))
+    conn = store.connect()
+    try:
+        try:
+            result = fn(conn)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        if not result:
+            raise HTTPException(404, "Solicitud de pago no encontrada.")
+        store.audit(conn, user["firm_id"], user["id"], action,
+                    "billing_payment", payment_id,
+                    f"estado={result.get('status')} ref={result.get('reference')}")
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.get("/matters/{matter_id}/billing")
+def billing_summary(matter_id: str, user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        result = _billing.summary(conn, user["firm_id"], matter_id)
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/billing/request", status_code=201)
+def billing_create(matter_id: str, payload: BillingRequest,
+                   user: dict = Depends(current_user)):
+    _require(user, ("abogado", "equipo", "administracion"))
+    conn = store.connect()
+    try:
+        matter = _visible_matter(conn, user, matter_id)
+        try:
+            payment = _billing.create_request(
+                conn, user, matter, payload.amount_cents,
+                payload.contact_channel, payload.concept, payload.expiry_days)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        store.add_activity(conn, user["firm_id"], matter_id, user["id"],
+                           "billing", "Solicitud Bizum creada tras contacto "
+                           f"({payload.contact_channel}); triaje gratuito")
+        store.audit(conn, user["firm_id"], user["id"], "billing_request",
+                    "billing_payment", payment["id"],
+                    f"ref={payment['reference']} canal={payload.contact_channel}")
+        conn.commit()
+        return payment
+    finally:
+        conn.close()
+
+
+@router.post("/billing/{payment_id}/send")
+def billing_send(payment_id: str, user: dict = Depends(current_user)):
+    return _billing_action(user, payment_id, "billing_sent",
+                           lambda c: _billing.mark_sent(c, user, payment_id))
+
+
+@router.post("/billing/{payment_id}/confirm")
+def billing_confirm(payment_id: str, user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)  # confirma equipo/abogado, no administración
+    return _billing_action(user, payment_id, "billing_received",
+                           lambda c: _billing.confirm_received(c, user, payment_id))
+
+
+@router.post("/billing/{payment_id}/expire")
+def billing_expire(payment_id: str, user: dict = Depends(current_user)):
+    return _billing_action(user, payment_id, "billing_expired",
+                           lambda c: _billing.expire(c, user, payment_id))
+
+
+@router.post("/billing/{payment_id}/reminder")
+def billing_reminder(payment_id: str, user: dict = Depends(current_user)):
+    return _billing_action(user, payment_id, "billing_reminder_proposed",
+                           lambda c: _billing.propose_reminder(c, user, payment_id))
+
+
+@router.patch("/billing/{payment_id}/invoice")
+def billing_invoice(payment_id: str, payload: InvoiceDataRequest,
+                    user: dict = Depends(current_user)):
+    return _billing_action(
+        user, payment_id, "billing_invoice_data",
+        lambda c: _billing.update_invoice_data(c, user, payment_id,
+                                               payload.model_dump()))

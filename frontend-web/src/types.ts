@@ -22,6 +22,11 @@ export interface Matter {
   activities?: Activity[]; documents?: MatterDocument[]; calculations?: Calculation[];
   deadlines?: Deadline[]; tasks?: Task[]; reviews?: Review[];
   document_requests?: DocumentRequest[]; next_steps?: string[]; unread_count?: number;
+  billing?: {
+    first_consultation_free: boolean; unlocked: boolean; next_step: string;
+    active_payment?: Record<string, unknown> | null;
+    latest_payment?: Record<string, unknown> | null;
+  };
 }
 
 export interface Activity {

@@ -307,3 +307,11 @@
   instancia temporal (seed + overview: 5 tratamientos, 3 opt-in demo) y web
   5173 200. La demo viva en :8000 sigue con código anterior hasta reiniciarla
   (`scripts/arrancar.sh`). Sin datos reales, sin envíos, sin push.
+
+## 11 dic 2026 — Billing Bizum simulado
+- Primera consulta/triaje gratuita; solicitud Bizum solo al contacto real
+  con abogado (persona/teléfono/WhatsApp). Estados pendiente/enviado/
+  recibido/expirado, confirmación manual equipo/abogado con justificante,
+  desbloqueo consulta completa e intake→estudio, datos factura, recordatorio
+  propuesto sin enviar. Sin pagos ni números reales. UI en resumen del
+  expediente y portal. Detalle en docs/BILLING.md.

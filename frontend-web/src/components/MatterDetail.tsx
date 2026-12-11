@@ -5,6 +5,7 @@ import { DeadlineCard, TaskList } from './Deadlines';
 import { AssistantPanel } from './Assistant';
 import { MessageThread } from './Communications';
 import Drafts from './Drafts';
+import Billing from './Billing';
 
 const TABS = ['Resumen', 'Comunicaciones', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos', 'Escritos', 'Asistente'] as const;
 
@@ -62,11 +63,14 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
       )}
 
       {tab === 'Resumen' && user.role === 'cliente' && (
-        <section className="panel stack">
-          {(matter.next_steps ?? []).map((s) => <p key={s}>{s}</p>)}
-          <p className="muted">Documentos que faltan: {(matter.document_requests ?? [])
-            .filter((r) => r.status === 'pendiente').map((r) => r.title).join(', ') || 'ninguno'}</p>
-        </section>
+        <div className="stack">
+          <section className="panel stack">
+            {(matter.next_steps ?? []).map((s) => <p key={s}>{s}</p>)}
+            <p className="muted">Documentos que faltan: {(matter.document_requests ?? [])
+              .filter((r) => r.status === 'pendiente').map((r) => r.title).join(', ') || 'ninguno'}</p>
+          </section>
+          <Billing matterId={id} user={user} billing={matter.billing as never} act={act} />
+        </div>
       )}
       {tab === 'Resumen' && user.role !== 'cliente' && (
         <section className="panel stack">
@@ -87,6 +91,9 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
             </label>
           )}
         </section>
+      )}
+      {tab === 'Resumen' && user.role !== 'cliente' && (
+        <Billing matterId={id} user={user} billing={matter.billing as never} act={act} />
       )}
 
       {tab === 'Plazos y tareas' && (

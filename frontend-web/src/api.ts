@@ -197,6 +197,20 @@ export const api = {
   privacyIncident: (data: Record<string, unknown>) =>
     request<any>('/api/v2/privacy/incidents',
       { method: 'POST', body: JSON.stringify(data) }),
+  billingRequest: (id: string, data: Record<string, unknown>) =>
+    request<any>(`/api/v2/matters/${id}/billing/request`,
+      { method: 'POST', body: JSON.stringify(data) }),
+  billingSend: (id: string) =>
+    request<any>(`/api/v2/billing/${id}/send`, { method: 'POST' }),
+  billingConfirm: (id: string) =>
+    request<any>(`/api/v2/billing/${id}/confirm`, { method: 'POST' }),
+  billingExpire: (id: string) =>
+    request<any>(`/api/v2/billing/${id}/expire`, { method: 'POST' }),
+  billingReminder: (id: string) =>
+    request<any>(`/api/v2/billing/${id}/reminder`, { method: 'POST' }),
+  billingInvoice: (id: string, data: Record<string, unknown>) =>
+    request<any>(`/api/v2/billing/${id}/invoice`,
+      { method: 'PATCH', body: JSON.stringify(data) }),
   jurisprudenceSearch: (data: Record<string, unknown>) =>
     request<Record<string, unknown>>('/api/v2/jurisprudence/search', {
       method: 'POST', body: JSON.stringify(data),

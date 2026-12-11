@@ -29,7 +29,7 @@ arquitectura en `ARQUITECTURA-V2.md`; lógica en `LOGICA-DE-NEGOCIO.md`.
   supresión con conservación legal, retención manual, incidentes,
   seudonimización previa a CENDOJ/IA y UI Privacidad. Detalle y checklist
   Bores en `docs/RGPD.md`; validación abogado/DPD pendiente.
-- Verificación: 70 tests en verde (10 RGPD nuevos), build web
+- Verificación: 72 tests en verde (RGPD + billing Bizum simulado), build web
   correcto, web por Tailscale 200. Demo para Rafael preparada
   (`docs/DEMO-RAFAEL.md`), nada enviado.
 - Refactorización 11 dic 2026: eliminada la alfa v1 completa (API `/api/v1`
@@ -42,10 +42,10 @@ arquitectura en `ARQUITECTURA-V2.md`; lógica en `LOGICA-DE-NEGOCIO.md`.
   Frontend Swift eliminado el 11 dic 2026.
 
 ## Git
-- `main` al día con origin antes de la capa RGPD; commit local RGPD sin push.
+- `main` al día con origin antes de la capa RGPD; RGPD + billing listos para commit/push con OK de Gabriel.
 
 ## Bloqueos / pendientes de terceros
 - Validación de Rafael antes de datos reales: plazos (fecha de efectos,
   festivos de sede, supuestos especiales), vigencia del manual, documentos
   y preguntas de triaje, estados del flujo.
-- Push pendiente de OK de Gabriel.
+- Billing real pendiente de cuenta/precios/factura validados por Bores.
