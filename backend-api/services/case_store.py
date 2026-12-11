@@ -19,6 +19,31 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Columnas añadidas tras la primera versión del esquema. La migración es
+# aditiva (ALTER TABLE ADD COLUMN) para no perder expedientes ya guardados
+# en una base creada por una versión anterior de LawLab.
+_CASE_COLUMNS = {
+    "client_name": "TEXT NOT NULL DEFAULT ''",
+    "company_name": "TEXT NOT NULL DEFAULT ''",
+    "matter_type": "TEXT NOT NULL DEFAULT 'despido'",
+    "status": "TEXT NOT NULL DEFAULT 'triaje'",
+    "start_date": "TEXT",
+    "end_date": "TEXT",
+    "salary": "REAL",
+    "dismissal_reason": "TEXT",
+    "is_disciplinary": "INTEGER",
+    "calculations_json": "TEXT",
+    "draft": "TEXT",
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(cases)")}
+    for column, definition in _CASE_COLUMNS.items():
+        if column not in existing:
+            conn.execute(f"ALTER TABLE cases ADD COLUMN {column} {definition}")
+
+
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
@@ -45,6 +70,7 @@ def _connect() -> sqlite3.Connection:
         );
         """
     )
+    _migrate(conn)
     return conn
 
 
@@ -68,7 +94,14 @@ def create_case(client_name: str = "", company_name: str = "", matter_type: str 
 
 def list_cases() -> List[dict]:
     with _connect() as conn:
-        rows = conn.execute("SELECT * FROM cases ORDER BY updated_at DESC").fetchall()
+        rows = conn.execute(
+            """
+            SELECT cases.*,
+                   (SELECT COUNT(*) FROM documents WHERE documents.case_id = cases.id)
+                       AS document_count
+            FROM cases ORDER BY updated_at DESC
+            """
+        ).fetchall()
     return [_case_dict(r) for r in rows]
 
 
@@ -129,4 +162,16 @@ def case_evidence_text(case_id: str) -> str:
 def clear_documents(case_id: str) -> int:
     with _connect() as conn:
         cur = conn.execute("DELETE FROM documents WHERE case_id=?", (case_id,))
+        conn.execute("UPDATE cases SET updated_at=? WHERE id=?", (_now(), case_id))
     return cur.rowcount
+
+
+def delete_document(case_id: str, document_id: str) -> bool:
+    """Borra un documento concreto sin tocar el resto del expediente."""
+    with _connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM documents WHERE id=? AND case_id=?", (document_id, case_id)
+        )
+        if cur.rowcount:
+            conn.execute("UPDATE cases SET updated_at=? WHERE id=?", (_now(), case_id))
+    return cur.rowcount > 0

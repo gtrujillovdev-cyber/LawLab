@@ -83,3 +83,11 @@ async def upload_document(case_id: str, file: UploadFile = File(...)):
 async def clear_documents(case_id: str):
     _require_case(case_id)
     return {"status": "SUCCESS", "deleted_count": case_store.clear_documents(case_id)}
+
+
+@router.delete("/{case_id}/documents/{document_id}")
+async def delete_document(case_id: str, document_id: str):
+    _require_case(case_id)
+    if not case_store.delete_document(case_id, document_id):
+        raise HTTPException(status_code=404, detail="Documento no encontrado en este expediente.")
+    return {"status": "SUCCESS", "deleted": document_id}

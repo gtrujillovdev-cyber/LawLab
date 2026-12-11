@@ -1,65 +1,57 @@
-export interface CaseFile {
-  id: string;
-  client_name: string;
-  company_name: string;
-  matter_type: string;
-  status: string;
-  start_date: string | null;
-  end_date: string | null;
-  salary: number | null;
-  dismissal_reason: string | null;
-  is_disciplinary: boolean | null;
-  calculations: {
-    daily_salary: number;
-    total_days_worked: number;
-    improcedente_final: number;
-    objetivo_final: number;
-  } | null;
-  draft: string | null;
-  documents?: { id: string; filename: string; kind: string; chars: number }[];
-}
+import type { Dashboard, Matter, Party, User } from './types';
 
-export interface ExtractedData {
-  start_date: string | null;
-  end_date: string | null;
-  salary: number | null;
-  dismissal_reason: string | null;
-  is_disciplinary: boolean | null;
-}
+const TOKEN_KEY = 'lawlab-token';
 
-async function json<T>(res: Response): Promise<T> {
+export const getToken = () => localStorage.getItem(TOKEN_KEY);
+export const setToken = (t: string | null) =>
+  t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const res = await fetch(path, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
+  });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Error ${res.status}`);
+    let detail = `Error ${res.status}`;
+    try {
+      const body = await res.json();
+      detail = body.detail ?? detail;
+    } catch { /* respuesta sin JSON */ }
+    throw new Error(detail);
   }
   return res.json() as Promise<T>;
 }
 
 export const api = {
-  listCases: () => fetch('/api/v1/cases').then((r) => json<CaseFile[]>(r)),
-  createCase: (client_name: string, company_name: string) =>
-    fetch('/api/v1/cases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ client_name, company_name, matter_type: 'despido' }),
-    }).then((r) => json<CaseFile>(r)),
-  getCase: (id: string) => fetch(`/api/v1/cases/${id}`).then((r) => json<CaseFile>(r)),
-  extract: (caseId: string, file: File) => {
-    const form = new FormData();
-    form.append('files', file);
-    return fetch(`/api/v1/pipeline/despido?case_id=${caseId}`, {
-      method: 'POST',
-      body: form,
-    }).then((r) =>
-      json<{ extracted_data: ExtractedData; errors: string[]; warnings: string[] }>(r),
-    );
-  },
-  confirm: (caseId: string, data: ExtractedData) =>
-    fetch('/api/v1/pipeline/despido/confirm', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...data, case_id: caseId, generate_draft: true }),
-    }).then((r) =>
-      json<{ calculations: NonNullable<CaseFile['calculations']>; draft: string }>(r),
-    ),
+  login: (email: string, password: string) =>
+    request<{ token: string; user: User }>('/api/v2/auth/login', {
+      method: 'POST', body: JSON.stringify({ email, password }),
+    }),
+  logout: () => request('/api/v2/auth/logout', { method: 'POST' }),
+  me: () => request<{ user: User }>('/api/v2/auth/me'),
+  dashboard: () => request<Dashboard>('/api/v2/dashboard'),
+  matters: () => request<Matter[]>('/api/v2/matters'),
+  matter: (id: string) => request<Matter>(`/api/v2/matters/${id}`),
+  createMatter: (data: Record<string, unknown>) =>
+    request<Matter>('/api/v2/matters', { method: 'POST', body: JSON.stringify(data) }),
+  patchMatter: (id: string, data: Record<string, unknown>) =>
+    request<Matter>(`/api/v2/matters/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  addActivity: (id: string, data: Record<string, unknown>) =>
+    request(`/api/v2/matters/${id}/activities`, { method: 'POST', body: JSON.stringify(data) }),
+  addDocument: (id: string, data: Record<string, unknown>) =>
+    request(`/api/v2/matters/${id}/documents`, { method: 'POST', body: JSON.stringify(data) }),
+  addVersion: (docId: string, data: Record<string, unknown>) =>
+    request(`/api/v2/documents/${docId}/versions`, { method: 'POST', body: JSON.stringify(data) }),
+  severance: (id: string, data: Record<string, unknown>) =>
+    request(`/api/v2/matters/${id}/calculations/despido`, {
+      method: 'POST', body: JSON.stringify(data),
+    }),
+  parties: () => request<Party[]>('/api/v2/parties'),
+  createParty: (data: Record<string, unknown>) =>
+    request<Party>('/api/v2/parties', { method: 'POST', body: JSON.stringify(data) }),
 };

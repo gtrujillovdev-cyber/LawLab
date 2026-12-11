@@ -20,10 +20,21 @@ class ExtractedCaseData(BaseModel):
 # Fase 4: Salida del Pipeline (Ejecución final)
 # ---------------------------------------------------------
 class CalculationsSummary(BaseModel):
+    """Cifra final y su desglose: el abogado debe poder auditar el cálculo,
+    no solo ver un total. Los campos de desglose llevan valor por defecto
+    para que los cálculos guardados por versiones anteriores sigan leyéndose."""
     daily_salary: float
     total_days_worked: int
     improcedente_final: float
     objetivo_final: float
+    months_pre_reform: int = 0
+    months_post_reform: int = 0
+    improcedente_uncapped: float = 0.0
+    improcedente_cap: float = 0.0
+    improcedente_capped: bool = False
+    objetivo_uncapped: float = 0.0
+    objetivo_cap: float = 0.0
+    objetivo_capped: bool = False
 
 class ExtractionResponse(BaseModel):
     """

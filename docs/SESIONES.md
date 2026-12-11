@@ -80,3 +80,36 @@
   build de producción correcto en el m4. Smoke test del backend en el m4:
   estado OK, Ollama en línea, ChromaDB apagado, crear/listar expedientes OK.
   Sin commit ni push. Casos de Rafael sin buscar ni abrir.
+
+- Alfa v0.1 web ejecutada el 11 dic 2026 tras el «continúa con la web» de
+  Gabriel (commit previo ec48430, sin push): dashboard de expedientes con
+  búsqueda, filtro por estado y contadores; semáforo de salud
+  backend/Ollama/Chroma; detalle con documentos, borrado de documento suelto
+  y de expediente con confirmación; entrada manual de datos sin PDF;
+  cálculo desglosado (meses pre/post reforma 2012 y topes) servido por la
+  API; borrador con copiar/descargar; migración SQLite aditiva para bases
+  antiguas; arranque en un comando `./run_lawlab.sh` (scripts/alfa.sh,
+  backend 127.0.0.1:8000 + web 127.0.0.1:5173, sin Docker) y guía en
+  docs/ALFA.md. Solo local, sin autenticación, datos ficticios; casos de
+  Rafael sin buscar ni abrir. Sin commit ni push de este hito.
+
+- Fase 1 arquitectura v2 (núcleo del despacho) ejecutada el 11 dic 2026 tras
+  aprobación de Gabriel y OK expreso pese al aviso de riesgo: módulo backend
+  `backend-api/firm/` (store/security/seed/router, API `/api/v2`) con despacho
+  tenant, roles abogado/equipo/administracion/cliente, auth PBKDF2 y sesiones
+  con token hasheado, clientes y contrarias, expedientes con estado procesal
+  (intake/estudio/revision/conciliacion/demanda/cerrado), actuaciones,
+  documentos versionados con sha256, cálculo de despido con confirmación
+  guardado en el expediente y auditoría. Aislamiento entre despachos y
+  permisos por rol con tests. Frontend por componentes (Login, Dashboard,
+  Board kanban, MatterDetail en pestañas, Clients) sustituyendo el monolito;
+  responsive móvil. Seed demo ficticio idempotente (`python -m firm.seed`,
+  también al arrancar con ./run_lawlab.sh): abogado@/equipo@/admin@/cliente@
+  demo.lawlab, contraseña demo1234 solo local, 6 expedientes ficticios.
+  Persistencia: SQLite `backend-api/data/firm.sqlite3` con esquema portable;
+  PostgreSQL y almacenamiento de objetos pendientes (documentado en
+  ARQUITECTURA-V2.md). Verificación: 20 tests en verde (14 previos + 6 fase 1),
+  build web correcto, smoke HTTP real (login, dashboard, crear expediente,
+  actuación, documento v1/v2, cálculo 27.055,48 €) con limpieza del smoke;
+  backend reiniciado y web servida por Tailscale verificada 200. Sin commit
+  ni push. Casos de Rafael sin abrir. Siguiente: fase 2 plazos y tareas.

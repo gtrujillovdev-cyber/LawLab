@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.v1.routers import analysis, cases, chat, documents, drafting, pipeline, system
+from firm.router import router as firm_router
 
 # Setup Logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -12,7 +13,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 app = FastAPI(
     title="LawLab API - Asistente de Derecho Laboral Español",
     description="Backend de IA local especializado en redactar demandas, calcular plazos y analizar viabilidad legal.",
-    version="1.0.0"
+    version="0.2.0-fase1"
 )
 
 # CORS Configuration
@@ -32,6 +33,8 @@ app.include_router(analysis.router, prefix="/api/v1/analysis", tags=["Analysis"]
 app.include_router(drafting.router, prefix="/api/v1/drafting", tags=["Drafting"])
 app.include_router(pipeline.router, prefix="/api/v1/pipeline", tags=["Pipeline"])
 app.include_router(cases.router, prefix="/api/v1/cases", tags=["Cases"])
+# Núcleo del despacho v2 (fase 1): auth, roles, expedientes, tablero.
+app.include_router(firm_router, prefix="/api/v2")
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -52,4 +55,4 @@ app.router.lifespan_context = lifespan
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=False)
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=False)  # alfa: solo local, sin autenticación todavía

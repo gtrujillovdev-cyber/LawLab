@@ -154,13 +154,25 @@ async def confirm_despido(request: ConfirmCaseRequest):
         total_days_worked=calc["total_days_worked"],
         improcedente_final=round(calc["improcedente"]["final"], 2),
         objetivo_final=round(calc["objetivo"]["final"], 2),
+        months_pre_reform=calc["months_pre_reform"],
+        months_post_reform=calc["months_post_reform"],
+        improcedente_uncapped=round(calc["improcedente"]["uncapped"], 2),
+        improcedente_cap=round(calc["improcedente"]["cap_applied"], 2),
+        improcedente_capped=calc["improcedente"]["is_capped"],
+        objetivo_uncapped=round(calc["objetivo"]["uncapped"], 2),
+        objetivo_cap=round(calc["objetivo"]["cap_applied"], 2),
+        objetivo_capped=calc["objetivo"]["is_capped"],
     )
     calc_breakdown = (
         "CÁLCULOS DETERMINISTAS APLICABLES:\n"
         f"- Salario diario: {calc_summary.daily_salary} €\n"
-        f"- Antigüedad: {calc_summary.total_days_worked} días\n"
-        f"- Indemnización Improcedente: {calc_summary.improcedente_final} €\n"
-        f"- Indemnización Objetivo: {calc_summary.objetivo_final} €\n"
+        f"- Antigüedad: {calc_summary.total_days_worked} días "
+        f"({calc_summary.months_pre_reform} meses antes de la reforma de 2012, "
+        f"{calc_summary.months_post_reform} después)\n"
+        f"- Indemnización Improcedente: {calc_summary.improcedente_final} €"
+        + (" (tope legal aplicado)" if calc_summary.improcedente_capped else "") + "\n"
+        f"- Indemnización Objetivo: {calc_summary.objetivo_final} €"
+        + (" (tope legal aplicado)" if calc_summary.objetivo_capped else "") + "\n"
     )
 
     draft_text = ""
