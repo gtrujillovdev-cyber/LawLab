@@ -104,29 +104,65 @@ def ingest(conn, articles: list) -> dict:
     return {"inserted": inserted, "updated": updated, "unchanged": unchanged}
 
 
-def _norm(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFD", text.lower())
+def normalize(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", (text or "").lower())
                    if unicodedata.category(c) != "Mn")
 
 
+_norm = normalize
+
+_STOPWORDS = {
+    "que", "qué", "como", "cuando", "donde", "quien", "cual", "para", "por",
+    "con", "sin", "una", "uno", "los", "las", "del", "des", "este", "esta",
+    "esto", "hay", "ser", "son", "tiene", "puede", "debe", "segun", "sobre",
+    "entre", "desde", "hasta", "articulo", "art", "ley", "norma", "dice",
+}
+
+
+def query_terms(query: str) -> list:
+    """Términos de contenido de la consulta (sin stopwords, normalizados)."""
+    terms = []
+    for term in re.split(r"\W+", normalize(query)):
+        if len(term) > 2 and term not in _STOPWORDS and term not in terms:
+            terms.append(term)
+    return terms
+
+
 def search(conn, query: str, limit: int = 5) -> list:
-    """Búsqueda por términos con cita. Sin fuente no hay resultado inventado."""
-    terms = [t for t in re.split(r"\W+", _norm(query)) if len(t) > 2]
+    """Búsqueda por términos con cita. Sin fuente no hay resultado inventado.
+
+    Fase 3: puntúa por cobertura de términos (no solo frecuencia) y exige
+    coincidencia mínima para no «responder» con artículos tangenciales:
+    con 3+ términos de contenido hacen falta al menos 2 en el artículo.
+    Si la consulta cita un artículo concreto («art. 56 ET») ese va primero.
+    """
+    terms = query_terms(query)
     if not terms:
         return []
+    article_m = re.search(r"art(?:ículo|iculo|\.)?\s*(\d+)", normalize(query))
+    wanted_article = f"articulo {article_m.group(1)}" if article_m else None
+    min_matched = 2 if len(terms) >= 3 else 1
     scored = []
     for row in conn.execute("SELECT * FROM knowledge_articles"):
-        haystack = _norm(row["title"] + "\n" + row["body"])
-        score = sum(haystack.count(t) for t in terms)
-        if score:
-            scored.append((score, dict(row)))
+        haystack = normalize(row["title"] + "\n" + row["body"])
+        matched = [t for t in terms if t in haystack]
+        exact = wanted_article and normalize(row["article_key"]) == wanted_article
+        if len(matched) < min_matched and not exact:
+            continue
+        title_terms = [t for t in terms if t in normalize(row["title"])]
+        score = (len(matched) * 100 + len(title_terms) * 50
+                 + min(sum(haystack.count(t) for t in matched), 30)
+                 + (1000 if exact else 0))
+        scored.append((score, dict(row)))
     scored.sort(key=lambda item: -item[0])
     results = []
     for score, row in scored[:limit]:
-        body = row["body"]
         results.append({
+            "source_type": "legislacion",
+            "norm_id": row["norm_id"], "norm_name": row["norm_name"],
+            "article_key": row["article_key"],
             "citation": f"{row['norm_name']}, {row['article_key']} ({row['norm_id']})",
-            "title": row["title"], "excerpt": body[:400],
+            "title": row["title"], "excerpt": row["body"][:900],
             "source_url": row["source_url"], "score": score,
         })
     return results

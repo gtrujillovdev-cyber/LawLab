@@ -146,3 +146,42 @@
   smoke HTTP real (login, dashboard con 3 plazos, plazo 2027-01-13,
   checklist 12, tarea hecha, revisión aprobada) con limpieza del smoke;
   backend reiniciado, web por Tailscale 200. Sin commit ni push.
+
+- Fase 3 (IA citada) ejecutada el 11 dic 2026 tras autorización de Gabriel
+  (commit de fase 2 hecho: 92617c9; fase 3 sin commit ni push): asistente
+  jurídico extractivo determinista `backend-api/firm/assistant.py` que
+  responde SOLO desde fuentes recuperadas — legislación BOE por artículo
+  (ET 129 + LRJS 321 verificados en `data/knowledge.sqlite3`, fuera del
+  repo), conocimiento interno del despacho y jurisprudencia verificada —,
+  cada afirmación con cita `[fuente:artículo]`/`[sentencia:ROJ/ECLI]`
+  enlazada, rechazo honesto sin fuente suficiente (no responde de memoria),
+  hechos confirmados del expediente separados de la interpretación y
+  revisión humana obligatoria visible. Sin Ollama en la respuesta (extractos
+  literales citados, más seguro); `validate_citations()` deja lista la
+  validación de citas para un LLM futuro. **Manual de Rafa NO ingerido**
+  (solo se analizó su estructura; vive en Drive): adaptador de conocimiento
+  interno por despacho listo (`POST /api/v2/knowledge/internal`, solo
+  abogado, texto fuera del repo, aislamiento por tenant con tests) y
+  pendiente honesto de aportar el texto y que Rafael confirme vigencia.
+  **Jurisprudencia real CENDOJ**: búsqueda oficial en Poder Judicial desde
+  el m4 con consulta anonimizada genérica (sin nombres de partes, DNI,
+  correos, teléfonos ni importes; jurisdicción social), verificada en smoke
+  el 11 dic 2026 («despido improcedente indemnización»: 5 resultados con
+  órgano, fecha, ROJ, ECLI, nº de recurso y enlace oficial openDocument;
+  p. ej. STSJ PV 4022/2026, ECLI:ES:TSJPV:2026:4022). La ficha CENDOJ no
+  acredita firmeza: se marca «firmeza no acreditada en la ficha oficial» y
+  nunca se afirma firme/doctrina sin fuente. Sentencia no verificada en
+  fuente oficial = NO VERIFICADA y no citable (tests). Si CENDOJ no responde
+  (403 sin sesión de navegador; con cookies+referer funciona), estado honesto
+  «fuente oficial no disponible», sin inventar. API: `POST /api/v2/assistant/ask`
+  (abogado/equipo; cliente y administración fuera), `GET /api/v2/knowledge/search`
+  y `/status`, `POST /api/v2/jurisprudence/search`; auditoría sin guardar la
+  pregunta. UI: pestaña «Asistente» en el expediente y vista «Legislación»
+  (buscador BOE citado + asistente), responsive móvil. Verificación:
+  pytest completo 45 en verde (11 nuevos fase 3), build web correcto, smoke
+  HTTP real (login demo equipo, pregunta ficticia citada a LRJS art. 110 y
+  ET art. 56, rechazo sin fuente, CENDOJ real 5 sentencias verificadas,
+  web 5173 200); backend reiniciado con código fase 3. Sin commit ni push.
+  Pendientes: ingerir manual de Rafa, resto de normas BOE del inventario,
+  embeddings/búsqueda semántica, intake guiado y borradores desde plantillas
+  (resto de la fase 3 original), validación por Rafael.

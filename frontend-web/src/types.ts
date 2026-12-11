@@ -127,3 +127,30 @@ export const DEADLINE_STATE: Record<string, string> = {
 export const fmtDate = (iso: string | null) =>
   iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('es-ES',
     { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+// --- Fase 3: asistente citado ---
+export interface KnowledgeHit {
+  source_type: string; norm_id?: string; article_key?: string;
+  citation: string; citation_label?: string; title: string;
+  excerpt: string; source_url: string; score: number;
+}
+export interface AssistantClaim {
+  text: string; citation_label: string; citation: string;
+  source_url: string; source_type: string;
+}
+export interface AssistantAnswer {
+  answered: boolean; question: string; text: string;
+  claims: AssistantClaim[];
+  sources: { citation_label: string; citation: string; source_url: string; source_type: string }[];
+  confirmed_facts: string[]; interpretation_note?: string;
+  unverified_judgments: unknown[]; jurisprudence_status: string;
+  review_notice: string; method: string;
+  internal_status: { ingested: boolean; note: string };
+  legislation_index: Record<string, number>;
+}
+export interface KnowledgeStatus {
+  legislation_index: Record<string, number>;
+  norms: Record<string, string>;
+  internal: { ingested: boolean; note: string };
+  review_notice: string;
+}

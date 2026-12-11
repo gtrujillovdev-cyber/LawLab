@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { STATUSES, eur, statusColor, statusLabel, type Matter, type User } from '../types';
 import { DeadlineCard, TaskList } from './Deadlines';
+import { AssistantPanel } from './Assistant';
 
-const TABS = ['Resumen', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos'] as const;
+const TABS = ['Resumen', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos', 'Asistente'] as const;
 
 export default function MatterDetail({ id, user, onBack, onChanged }: {
   id: string; user: User; onBack: () => void; onChanged: () => void;
@@ -47,7 +48,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
       {error && <p className="error">{error}</p>}
 
       <nav className="tabs">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t !== 'Asistente' || canWrite).map((t) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'}
             onClick={() => setTab(t)}>{t}</button>
         ))}
@@ -165,6 +166,8 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
           <DocumentForm onSubmit={(data) => act(() => api.addDocument(id, data))} />
         </section>
       )}
+
+      {tab === 'Asistente' && canWrite && <AssistantPanel matterId={id} />}
 
       {tab === 'Cálculos' && (
         <section className="panel stack">

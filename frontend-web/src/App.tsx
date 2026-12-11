@@ -5,10 +5,11 @@ import Clients from './components/Clients';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import MatterDetail from './components/MatterDetail';
+import { AssistantPanel, LegislationSearch } from './components/Assistant';
 import { DeadlineCalendar } from './components/Deadlines';
 import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'expediente';
+type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -75,8 +76,8 @@ export default function App() {
       </header>
 
       <nav className="main-nav">
-        {([['hoy', '🏠 Hoy'], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes']] as const)
-          .filter(([v]) => v !== 'clientes' || user.role !== 'cliente')
+        {([['hoy', '🏠 Hoy'], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación']] as const)
+          .filter(([v]) => (v !== 'clientes' && v !== 'legislacion') || user.role !== 'cliente')
           .map(([v, label]) => (
             <button key={v} className={view === v ? 'nav active' : 'nav'}
               onClick={() => setView(v)}>{label}</button>
@@ -131,13 +132,20 @@ export default function App() {
               onCreate={async (data) => { await api.createParty(data); await refresh(); }} />
           </>
         )}
+        {view === 'legislacion' && user.role !== 'cliente' && (
+          <div className="stack">
+            <h1>Legislación y asistente citado</h1>
+            <LegislationSearch />
+            {(user.role === 'abogado' || user.role === 'equipo') && <AssistantPanel />}
+          </div>
+        )}
         {view === 'expediente' && openId && (
           <MatterDetail id={openId} user={user}
             onBack={() => setView('tablero')} onChanged={refresh} />
         )}
       </main>
       <footer className="muted small">
-        LawLab fase 2 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
+        LawLab fase 3 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
       </footer>
     </div>
   );

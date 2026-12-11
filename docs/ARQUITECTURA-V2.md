@@ -1,8 +1,10 @@
 # LawLab — Arquitectura v2 para un despacho real
 
 Fecha: 11 dic 2026. Estado: aprobada por Gabriel el 11 dic 2026; **fases 1
-(núcleo del despacho) y 2 (plazos, tareas y cola de revisión)
-implementadas** ese día sin commit ni push. Fase 2: motor de plazos
+(núcleo del despacho), 2 (plazos, tareas y cola de revisión) y 3 (IA citada:
+asistente extractivo citado BOE + jurisprudencia CENDOJ verificada)
+implementadas** ese día (fases 1-2 commiteadas en 92617c9 sin push; fase 3
+sin commit). Fase 2: motor de plazos
 determinista de caducidad de despido (ET 59.3, LRJS 103.1 y 65.1, festivos
 Sevilla editables, semáforo; pendiente de validación por Rafael),
 checklists/tareas asignables, cola de revisión del abogado, calendario de
@@ -14,9 +16,12 @@ documentos versionados, cálculos auditables, auditoría, tablero kanban e
 inicio «hoy en el despacho», seed demo ficticio. Persistencia fase 1:
 SQLite local con esquema portable; **PostgreSQL queda pendiente** (no se
 montó Docker/Postgres para no cargar el m4) junto con almacenamiento de
-objetos para archivos (hoy texto en BD demo), subida binaria de archivos
-e IA citada completa (fase 3; esqueleto BOE ya ingerido, ver
-CONOCIMIENTO-JURIDICO.md).
+objetos para archivos (hoy texto en BD demo) y subida binaria de archivos.
+Fase 3: asistente citado extractivo determinista (sin LLM en la respuesta)
+sobre BOE ET+LRJS y CENDOJ real anonimizado; manual interno de Rafa aún sin
+ingerir (adaptador por tenant listo), resto de normas, embeddings, intake
+guiado y borradores desde plantillas pendientes (ver CONOCIMIENTO-JURIDICO.md
+y SESIONES.md).
 Cliente de referencia: Bores y Cía (Sevilla), Rafael Gutiérrez Romero como primer usuario.
 
 ## Diagnóstico de la alfa v0.1 (por qué no escala)

@@ -629,3 +629,163 @@ def delete_holiday(holiday_id: str, user: dict = Depends(current_user)):
         return {"ok": True}
     finally:
         conn.close()
+
+
+# --- Fase 3: asistente jurídico citado, legislación y jurisprudencia --------
+# Responde solo desde fuentes recuperadas (BOE por artículo, interno del
+# despacho, CENDOJ verificado). Cliente sin acceso (sin consejo directo).
+# La pregunta no se guarda en auditoría (puede contener datos del caso):
+# solo se audita la acción y el número de fuentes citadas.
+
+from . import assistant as _assistant
+from . import knowledge as _knowledge
+
+
+class AssistantRequest(BaseModel):
+    question: str
+    matter_id: Optional[str] = None
+    include_jurisprudence: bool = False
+
+
+class JurisprudenceRequest(BaseModel):
+    query: str
+    matter_id: Optional[str] = None
+
+
+class InternalKnowledgeRequest(BaseModel):
+    title: str
+    text: str
+
+
+def _matter_context(conn, user: dict, matter_id: Optional[str]):
+    """Hechos confirmados del expediente + nombres a anonimizar fuera."""
+    if not matter_id:
+        return [], []
+    matter = _visible_matter(conn, user, matter_id)
+    facts = [f"Materia registrada: {matter['matter_type']}; "
+             f"estado procesal registrado: {matter['status']}."]
+    for deadline in store.list_deadlines(conn, user["firm_id"], matter_id):
+        facts.append(
+            f"Plazo confirmado por humano: demanda hasta "
+            f"{deadline['demanda_deadline']} (fechas de efectos "
+            f"{deadline['effects_date']}, motor {deadline['rule_version']}).")
+    for calc in store.list_calculations(conn, matter_id):
+        facts.append(
+            f"Cálculo confirmado guardado ({calc['kind']}): "
+            f"{calc['inputs'].get('start_date')} → "
+            f"{calc['inputs'].get('end_date')}.")
+    forbidden = [matter.get("client_name") or "",
+                 matter.get("opposing_name") or ""]
+    return facts, [name for name in forbidden if name]
+
+
+@router.get("/knowledge/status")
+def knowledge_status(user: dict = Depends(current_user)):
+    _require(user, ("abogado", "equipo", "administracion"))
+    conn = _knowledge.connect()
+    try:
+        return {"legislation_index": _knowledge.stats(conn),
+                "norms": _knowledge.NORMS,
+                "internal": _assistant.internal_status(conn, user["firm_id"]),
+                "review_notice": _assistant.REVIEW_NOTICE}
+    finally:
+        conn.close()
+
+
+@router.get("/knowledge/search")
+def knowledge_search(q: str, user: dict = Depends(current_user)):
+    """Buscador de legislación BOE citada + interno del propio despacho."""
+    _require(user, ("abogado", "equipo", "administracion"))
+    if not q.strip():
+        raise HTTPException(422, "Escribe qué buscar en la legislación.")
+    conn = _knowledge.connect()
+    try:
+        return {"query": q,
+                "legislation": _knowledge.search(conn, q, limit=8),
+                "internal": _assistant.search_internal(
+                    conn, user["firm_id"], q, limit=4),
+                "internal_status": _assistant.internal_status(
+                    conn, user["firm_id"])}
+    finally:
+        conn.close()
+
+
+@router.post("/knowledge/internal", status_code=201)
+def ingest_internal_knowledge(payload: InternalKnowledgeRequest,
+                              user: dict = Depends(current_user)):
+    """Ingiere conocimiento interno (manual) fuera del repo, por despacho."""
+    _require(user, ("abogado",))
+    if not payload.title.strip() or len(payload.text.strip()) < 100:
+        raise HTTPException(422, "Título y texto interno (mín. 100 caracteres).")
+    conn = _knowledge.connect()
+    try:
+        result = _assistant.ingest_internal(
+            conn, user["firm_id"], payload.title.strip(), payload.text)
+    finally:
+        conn.close()
+    firm_conn = store.connect()
+    try:
+        store.audit(firm_conn, user["firm_id"], user["id"],
+                    "knowledge_internal_ingest", "firm", user["firm_id"],
+                    f"{result['doc_title']}: {result['chunks']} fragmentos")
+        firm_conn.commit()
+    finally:
+        firm_conn.close()
+    return result
+
+
+@router.post("/assistant/ask")
+def assistant_ask(payload: AssistantRequest,
+                  user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)
+    if len(payload.question.strip()) < 8:
+        raise HTTPException(422, "Formula una pregunta jurídica concreta.")
+    conn = store.connect()
+    try:
+        facts, forbidden = _matter_context(conn, user, payload.matter_id)
+    finally:
+        conn.close()
+    kconn = _knowledge.connect()
+    try:
+        answer = _assistant.ask(
+            kconn, user["firm_id"], payload.question.strip(),
+            confirmed_facts=facts, forbidden_terms=forbidden,
+            include_jurisprudence=payload.include_jurisprudence)
+    finally:
+        kconn.close()
+    conn = store.connect()
+    try:
+        store.audit(conn, user["firm_id"], user["id"], "assistant_ask",
+                    "matter", payload.matter_id or "-",
+                    f"fuentes citadas: {len(answer['sources'])}; "
+                    f"jurisprudencia: {answer['jurisprudence_status']}")
+        conn.commit()
+    finally:
+        conn.close()
+    return answer
+
+
+@router.post("/jurisprudence/search")
+def jurisprudence_search(payload: JurisprudenceRequest,
+                         user: dict = Depends(current_user)):
+    """CENDOJ oficial con consulta anonimizada; firmeza no acreditada si no consta."""
+    _require(user, WRITE_ROLES)
+    if len(payload.query.strip()) < 4:
+        raise HTTPException(422, "Escribe términos jurídicos genéricos.")
+    conn = store.connect()
+    try:
+        _facts, forbidden = _matter_context(conn, user, payload.matter_id)
+    finally:
+        conn.close()
+    result = _assistant.search_jurisprudence(payload.query.strip(), forbidden)
+    conn = store.connect()
+    try:
+        store.audit(conn, user["firm_id"], user["id"], "jurisprudence_search",
+                    "matter", payload.matter_id or "-",
+                    f"consulta anonimizada: {result['anonymized_query'][:120]}; "
+                    f"resultados: {len(result['results'])}")
+        conn.commit()
+    finally:
+        conn.close()
+    result["review_notice"] = _assistant.REVIEW_NOTICE
+    return result

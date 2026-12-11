@@ -1,4 +1,4 @@
-import type { Dashboard, Deadline, Holiday, Matter, Party, Review, Task, User } from './types';
+import type { AssistantAnswer, Dashboard, Deadline, Holiday, KnowledgeHit, KnowledgeStatus, Matter, Party, Review, Task, User } from './types';
 
 const TOKEN_KEY = 'lawlab-token';
 
@@ -83,4 +83,16 @@ export const api = {
   parties: () => request<Party[]>('/api/v2/parties'),
   createParty: (data: Record<string, unknown>) =>
     request<Party>('/api/v2/parties', { method: 'POST', body: JSON.stringify(data) }),
+  knowledgeStatus: () => request<KnowledgeStatus>('/api/v2/knowledge/status'),
+  knowledgeSearch: (q: string) =>
+    request<{ query: string; legislation: KnowledgeHit[]; internal: KnowledgeHit[] }>(
+      `/api/v2/knowledge/search?q=${encodeURIComponent(q)}`),
+  assistantAsk: (data: Record<string, unknown>) =>
+    request<AssistantAnswer>('/api/v2/assistant/ask', {
+      method: 'POST', body: JSON.stringify(data),
+    }),
+  jurisprudenceSearch: (data: Record<string, unknown>) =>
+    request<Record<string, unknown>>('/api/v2/jurisprudence/search', {
+      method: 'POST', body: JSON.stringify(data),
+    }),
 };

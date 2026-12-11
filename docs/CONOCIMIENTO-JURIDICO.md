@@ -110,10 +110,25 @@ la API del BOE; no se inventan.
   Uso: `python -m firm.knowledge sync|search <términos>|stats`.
   Las reglas del motor de plazos se verificaron contra este texto BOE
   (ET art. 59.3; LRJS arts. 65.1-65.2 y 103.1).
-- Pendiente (fase 3, plan ejecutable): resto de normas del inventario
-  (LGSS, LISOS, LPRL, igualdad, trabajo a distancia… verificando cada id
-  BOE en la ingesta), versionado por fecha de vigencia con aviso de cambios,
-  búsqueda semántica/embeddings locales sobre los artículos ya ingeridos,
-  índice interno del manual por despacho con permisos, y exposición en la
-  API/UI con citas junto a cada afirmación. Jurisprudencia: solo con el
-  flujo de verificación oficial descrito arriba.
+- Hecho el 11 dic 2026 (fase 3, IA citada, sin commit): asistente extractivo
+  determinista `firm/assistant.py` expuesto en API/UI (pestaña Asistente en
+  expediente + buscador de legislación) que responde solo desde fuentes
+  recuperadas, cada afirmación con cita `[fuente:artículo]` o
+  `[sentencia:ROJ/ECLI]` enlazada, rechazo sin fuente suficiente, hechos
+  confirmados separados de la interpretación y revisión humana obligatoria.
+  Jurisprudencia **real** CENDOJ/Poder Judicial desde el m4 (sesión con
+  cookies+referer; sin ella 403), consulta siempre anonimizada, verificación
+  de órgano/fecha/ROJ/ECLI/recurso/enlace oficial en la ficha; la firmeza no
+  se afirma porque la ficha no la acredita («firmeza no acreditada en la
+  ficha oficial»). No verificada = NO VERIFICADA y no citable. Smoke 11 dic
+  2026: «despido improcedente indemnización» → 5 sentencias verificadas
+  (p. ej. STSJ PV 4022/2026, ECLI:ES:TSJPV:2026:4022, recurso 2018/2026).
+  Manual de Rafa: **no ingerido** (vive en Drive, solo estructura analizada);
+  adaptador interno por despacho listo (ingesta de texto fuera del repo,
+  aislamiento por tenant), pendiente aportar texto + confirmación de
+  vigencia por Rafael. Si manual y BOE discrepan, manda el BOE.
+- Pendiente: resto de normas del inventario (LGSS, LISOS, LPRL, igualdad,
+  trabajo a distancia… verificando cada id BOE en la ingesta), versionado
+  por fecha de vigencia con aviso de cambios, búsqueda semántica/embeddings
+  locales, ingesta real del manual, intake guiado y borradores desde
+  plantillas con citas.
