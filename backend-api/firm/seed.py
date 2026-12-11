@@ -23,7 +23,7 @@ def seed_demo(conn=None) -> dict:
     try:
         firm = store.get_firm_by_slug(conn, "demo")
         if firm:
-            seed_phase2(conn, firm)  # actualiza la demo de fase 1, idempotente
+            seed_phase2(conn, firm); seed_phase4(conn, firm)
             return {"firm": firm, "created": False}
         firm = store.create_firm(conn, "demo", "Despacho Demo Laboral")
         fid = firm["id"]
@@ -78,7 +78,7 @@ def seed_demo(conn=None) -> dict:
         store.audit(conn, fid, users["abogado"]["id"], "seed", "firm", fid,
                     "Seed demo ficticio creado")
         conn.commit()
-        seed_phase2(conn, firm)
+        seed_phase2(conn, firm); seed_phase4(conn, firm)
         return {"firm": firm, "created": True}
     finally:
         if own:
@@ -167,6 +167,31 @@ def seed_phase2(conn, firm) -> dict:
                 "Seed fase 2 demo: plazos, tareas y cola de revisión")
     conn.commit()
     return {"created": True}
+
+def seed_phase4(conn, firm) -> dict:
+    """Portal/comunicaciones demo ficticios. Idempotente por mensajes."""
+    fid = firm["id"]
+    if conn.execute("SELECT COUNT(*) c FROM messages WHERE firm_id=?",
+                    (fid,)).fetchone()["c"]:
+        return {"created": False}
+    users = {u["role"]: u for u in store.list_users(conn, fid)}
+    matters = store.list_matters(conn, fid, users["cliente"]["party_id"])
+    if not matters:
+        return {"created": False}
+    matter = matters[0]
+    equipo = store.get_user(conn, users["equipo"]["id"])
+    store.create_document_request(conn, fid, matter["id"], equipo["id"],
+                                  "Últimas 3 nóminas (demo)")
+    store.create_message(
+        conn, fid, matter["id"], equipo,
+        store.MESSAGE_TEMPLATES["peticion_documentos"].format(
+            document="Últimas 3 nóminas (demo)"),
+        template_key="peticion_documentos")
+    store.audit(conn, fid, equipo["id"], "seed", "firm", fid,
+                "Seed fase 4 demo: portal cliente y comunicaciones")
+    conn.commit()
+    return {"created": True}
+
 
 if __name__ == "__main__":
     result = seed_demo()

@@ -189,3 +189,10 @@
 ## 11 dic 2026 — Fase 3 commiteada y manual de Rafa ingerido
 - Commit local fase 3 (IA citada + jurisprudencia CENDOJ verificada), sin push; 45 tests antes del commit.
 - Manual laboral básico de Rafa ingerido como conocimiento interno: 23 páginas, 39 fragmentos citados por página en data/knowledge.sqlite3 (fuera del repo, ignorada por git), aislado por despacho y diferenciado de BOE/jurisprudencia («orienta; si discrepa, manda la norma»). PDF temporal borrado tras indexar; texto del manual no copiado al repo ni a docs. Re-ingesta: scripts/ingest_manual.py. 46 tests en verde. Web Tailscale verificada 200 con backend reiniciado.
+
+## 11 dic 2026 — Fase 4: portal cliente y comunicaciones
+- Portal cliente seguro: solo sus expedientes, estado, próximos pasos, plazos seguros, documentos que faltan y documentos visibles/subidos; sin resumen interno, actuaciones, cálculos, borradores, tareas, revisión ni auditoría. Corregida fuga previa del detalle/dashboard de cliente.
+- Subida binaria real (máx. 15 MB) a `backend-api/data/uploads/` (ignorado por git) con metadatos, sha256, content-type y versionado; solicitudes de documentos pendientes/recibidas que la subida puede cumplir.
+- Comunicaciones por expediente cliente↔despacho, leído/no leído por usuario, bandeja e indicadores en dashboard/nav, plantillas de petición de documentos y acuse, notificaciones solo internas (sin email/WhatsApp), todo auditado y aislado por tenant/rol con tests negativos (otro cliente y otro despacho: 404).
+- Frontend: «Mi portal» móvil para cliente, vista Mensajes, pestaña Comunicaciones en expediente y contador de no leídos. Seed demo ficticio con petición de nóminas.
+- Verificación: 48 tests en verde (2 nuevos), build correcto, smoke HTTP real en BD temporal (cliente sube PDF, cumple solicitud, mensaje, equipo lo lee y responde con acuse) con limpieza; backend reiniciado y web Tailscale 200. Pendientes: Postgres/almacenamiento de objetos, descarga de archivos, avisos externos y validación de Rafael.

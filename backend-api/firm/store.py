@@ -142,6 +142,23 @@ CREATE INDEX IF NOT EXISTS idx_deadlines_firm ON deadlines(firm_id, matter_id);
 CREATE INDEX IF NOT EXISTS idx_matters_firm ON matters(firm_id, status);
 CREATE INDEX IF NOT EXISTS idx_activities_matter ON activities(matter_id, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_audit_firm ON audit_log(firm_id, created_at);
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL, matter_id TEXT NOT NULL REFERENCES matters(id),
+    sender_user_id TEXT NOT NULL REFERENCES users(id), sender_role TEXT NOT NULL,
+    body TEXT NOT NULL, template_key TEXT DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS message_reads (
+    message_id TEXT NOT NULL REFERENCES messages(id), user_id TEXT NOT NULL REFERENCES users(id),
+    read_at TEXT NOT NULL, PRIMARY KEY (message_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS document_requests (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL, matter_id TEXT NOT NULL REFERENCES matters(id),
+    title TEXT NOT NULL, detail TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente','recibido')),
+    requested_by TEXT, fulfilled_document_id TEXT, created_at TEXT NOT NULL, fulfilled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_messages_matter ON messages(firm_id, matter_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_doc_requests ON document_requests(firm_id, matter_id, status);
 """
 
 
@@ -152,7 +169,25 @@ def connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    # Migraciones aditivas fase 4 (compatibles con BD existentes).
+    for table, col, ddl in (
+        ("matter_documents", "visibility",
+         "ALTER TABLE matter_documents ADD COLUMN visibility TEXT NOT NULL DEFAULT 'interno'"),
+        ("document_versions", "storage_path",
+         "ALTER TABLE document_versions ADD COLUMN storage_path TEXT DEFAULT ''"),
+        ("document_versions", "content_type",
+         "ALTER TABLE document_versions ADD COLUMN content_type TEXT DEFAULT ''"),
+    ):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if col not in cols:
+            conn.execute(ddl)
+    conn.commit()
     return conn
+
+
+def upload_dir() -> Path:
+    return Path(os.environ.get(
+        "LAWLAB_UPLOAD_DIR", str(db_path().parent / "uploads")))
 
 
 def audit(conn, firm_id, user_id, action, entity, entity_id="", detail=""):
@@ -359,43 +394,67 @@ def list_activities(conn, matter_id: str) -> list:
         " ORDER BY a.occurred_at DESC, a.created_at DESC", (matter_id,)))
 
 
-def _add_version(conn, document_id, filename, content_text, user_id) -> dict:
+def _add_version(conn, document_id, filename, content_text, user_id,
+                 content_bytes=None, content_type="") -> dict:
     current = conn.execute(
         "SELECT COALESCE(MAX(version),0) v FROM document_versions WHERE document_id=?",
         (document_id,)).fetchone()["v"]
     content = content_text or ""
+    raw = content_bytes if content_bytes is not None else content.encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    storage_path = ""
+    if content_bytes is not None:
+        ext = Path(filename or "").suffix[:10]
+        rel = Path(document_id) / f"v{current + 1}-{digest[:16]}{ext}"
+        dest = upload_dir() / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(raw)
+        storage_path = str(rel)
     version = {
         "id": _id(), "document_id": document_id, "version": current + 1,
-        "filename": filename or "", "content_text": content,
-        "sha256": hashlib.sha256(content.encode()).hexdigest(),
-        "size_bytes": len(content.encode()), "created_by": user_id,
-        "created_at": _now(),
+        "filename": filename or "", "content_text": content if content_bytes is None else "",
+        "sha256": digest, "size_bytes": len(raw), "created_by": user_id,
+        "created_at": _now(), "storage_path": storage_path,
+        "content_type": content_type or "",
     }
     conn.execute(
-        "INSERT INTO document_versions VALUES (:id,:document_id,:version,:filename,"
-        ":content_text,:sha256,:size_bytes,:created_by,:created_at)", version)
-    return {k: v for k, v in version.items() if k != "content_text"}
+        "INSERT INTO document_versions (id,document_id,version,filename,content_text,"
+        "sha256,size_bytes,created_by,created_at,storage_path,content_type) VALUES "
+        "(:id,:document_id,:version,:filename,:content_text,:sha256,:size_bytes,"
+        ":created_by,:created_at,:storage_path,:content_type)", version)
+    return {k: v for k, v in version.items() if k not in ("content_text", "storage_path")}
 
 
 def create_document(conn, firm_id, matter_id, user_id, title, kind="otro",
-                    filename="", content_text="") -> dict:
+                    filename="", content_text="", visibility="interno",
+                    content_bytes=None, content_type="") -> dict:
     now = _now()
     doc = {"id": _id(), "firm_id": firm_id, "matter_id": matter_id, "title": title,
-           "kind": kind, "created_by": user_id, "created_at": now, "updated_at": now}
+           "kind": kind, "created_by": user_id, "created_at": now, "updated_at": now,
+           "visibility": visibility if visibility in ("interno", "cliente") else "interno"}
     conn.execute(
-        "INSERT INTO matter_documents VALUES (:id,:firm_id,:matter_id,:title,:kind,"
-        ":created_by,:created_at,:updated_at)", doc)
-    doc["versions"] = [_add_version(conn, doc["id"], filename, content_text, user_id)]
+        "INSERT INTO matter_documents (id,firm_id,matter_id,title,kind,created_by,"
+        "created_at,updated_at,visibility) VALUES (:id,:firm_id,:matter_id,:title,"
+        ":kind,:created_by,:created_at,:updated_at,:visibility)", doc)
+    doc["versions"] = [_add_version(conn, doc["id"], filename, content_text, user_id,
+                                    content_bytes, content_type)]
     return doc
 
 
+def get_document(conn, firm_id, document_id) -> Optional[dict]:
+    return _one(conn.execute(
+        "SELECT * FROM matter_documents WHERE firm_id=? AND id=?",
+        (firm_id, document_id)))
+
+
 def add_document_version(conn, firm_id, document_id, user_id, filename="",
-                         content_text="") -> Optional[dict]:
-    doc = _one(conn.execute(
-        "SELECT * FROM matter_documents WHERE firm_id=? AND id=?", (firm_id, document_id)))
+                         content_text="", content_bytes=None,
+                         content_type="") -> Optional[dict]:
+    doc = get_document(conn, firm_id, document_id)
     if not doc:
         return None
-    version = _add_version(conn, document_id, filename, content_text, user_id)
+    version = _add_version(conn, document_id, filename, content_text, user_id,
+                           content_bytes, content_type)
     conn.execute("UPDATE matter_documents SET updated_at=? WHERE id=?", (_now(), document_id))
     return version
 
@@ -406,7 +465,7 @@ def list_documents(conn, matter_id: str) -> list:
         (matter_id,)))
     for doc in docs:
         doc["versions"] = _rows(conn.execute(
-            "SELECT id,document_id,version,filename,sha256,size_bytes,created_by,created_at"
+            "SELECT id,document_id,version,filename,sha256,size_bytes,created_by,created_at,content_type"
             " FROM document_versions WHERE document_id=? ORDER BY version DESC", (doc["id"],)))
     return docs
 
@@ -452,9 +511,8 @@ def dashboard(conn, firm_id: str, client_party_id: Optional[str] = None,
         "recent_matters": matters[:6],
         "upcoming_deadlines": list_deadlines(conn, firm_id,
                                              client_party_id=client_party_id)[:10],
-        "pending_tasks": list_tasks(conn, firm_id,
-                                    client_party_id=client_party_id,
-                                    only_pending=True)[:10],
+        "pending_tasks": ([] if client_party_id else list_tasks(
+            conn, firm_id, only_pending=True)[:10]),
         "my_pending_tasks": (list_tasks(conn, firm_id, assignee_user_id=user_id,
                                         only_pending=True)[:10] if user_id else []),
         "review_queue": ([] if client_party_id else
@@ -464,7 +522,13 @@ def dashboard(conn, firm_id: str, client_party_id: Optional[str] = None,
             "SELECT a.*, m.reference, m.title AS matter_title, u.name AS user_name"
             " FROM activities a JOIN matters m ON m.id=a.matter_id"
             " LEFT JOIN users u ON u.id=a.user_id WHERE a.firm_id=?"
-            " ORDER BY a.created_at DESC LIMIT 8", (firm_id,))),
+            + (" AND m.client_party_id=?" if client_party_id else "")
+            + " ORDER BY a.created_at DESC LIMIT 8",
+            (firm_id, client_party_id) if client_party_id else (firm_id,))),
+        "unread_messages": (unread_messages(conn, firm_id, user_id,
+                                            client_party_id) if user_id else []),
+        "unread_count": (len(unread_messages(conn, firm_id, user_id,
+                                             client_party_id)) if user_id else 0),
     }
 
 
@@ -727,3 +791,102 @@ def decide_review(conn, firm_id, review_id, user_id, decision, note="") -> Optio
         conn.execute("UPDATE matters SET status='estudio',updated_at=? WHERE id=?",
                      (now, review["matter_id"]))
     return get_review(conn, firm_id, review_id)
+
+
+# --- Fase 4: portal cliente y comunicaciones ------------------------------
+
+MESSAGE_TEMPLATES = {
+    "peticion_documentos": "Hola, para seguir con su expediente necesitamos que suba: {document}. "
+                           "Puede hacerlo desde su portal, en «Documentos que faltan». Gracias.",
+    "acuse": "Hemos recibido su mensaje/documentación y queda registrado en su expediente. "
+             "Le avisaremos por este mismo canal de los próximos pasos.",
+}
+
+
+def create_message(conn, firm_id, matter_id, user, body, template_key="") -> dict:
+    msg = {"id": _id(), "firm_id": firm_id, "matter_id": matter_id,
+           "sender_user_id": user["id"], "sender_role": user["role"],
+           "body": body.strip(), "template_key": template_key, "created_at": _now()}
+    conn.execute("INSERT INTO messages VALUES (:id,:firm_id,:matter_id,"
+                 ":sender_user_id,:sender_role,:body,:template_key,:created_at)", msg)
+    conn.execute("INSERT OR IGNORE INTO message_reads VALUES (?,?,?)",
+                 (msg["id"], user["id"], msg["created_at"]))
+    conn.execute("UPDATE matters SET updated_at=? WHERE id=?", (msg["created_at"], matter_id))
+    msg["sender_name"] = user["name"]
+    msg["read"] = True
+    return msg
+
+
+def list_messages(conn, firm_id, matter_id, user_id) -> list:
+    return _rows(conn.execute(
+        "SELECT msg.*, u.name AS sender_name, "
+        "EXISTS(SELECT 1 FROM message_reads r WHERE r.message_id=msg.id AND r.user_id=?) AS read "
+        "FROM messages msg JOIN users u ON u.id=msg.sender_user_id "
+        "WHERE msg.firm_id=? AND msg.matter_id=? ORDER BY msg.created_at",
+        (user_id, firm_id, matter_id)))
+
+
+def mark_messages_read(conn, firm_id, matter_id, user_id) -> int:
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO message_reads SELECT id, ?, ? FROM messages "
+        "WHERE firm_id=? AND matter_id=? AND sender_user_id<>?",
+        (user_id, _now(), firm_id, matter_id, user_id))
+    return cur.rowcount
+
+
+def unread_messages(conn, firm_id, user_id, client_party_id=None) -> list:
+    sql = ("SELECT msg.*, u.name AS sender_name, m.reference, m.title AS matter_title "
+           "FROM messages msg JOIN users u ON u.id=msg.sender_user_id "
+           "JOIN matters m ON m.id=msg.matter_id "
+           "WHERE msg.firm_id=? AND msg.sender_user_id<>? AND NOT EXISTS "
+           "(SELECT 1 FROM message_reads r WHERE r.message_id=msg.id AND r.user_id=?)")
+    args = [firm_id, user_id, user_id]
+    if client_party_id:
+        sql += " AND m.client_party_id=?"
+        args.append(client_party_id)
+    return _rows(conn.execute(sql + " ORDER BY msg.created_at DESC LIMIT 50", args))
+
+
+def communications_inbox(conn, firm_id, user_id, client_party_id=None) -> list:
+    unread = {}
+    for msg in unread_messages(conn, firm_id, user_id, client_party_id):
+        unread[msg["matter_id"]] = unread.get(msg["matter_id"], 0) + 1
+    matters = list_matters(conn, firm_id, client_party_id)
+    inbox = []
+    for m in matters:
+        last = _one(conn.execute(
+            "SELECT body, created_at, sender_role FROM messages WHERE firm_id=? "
+            "AND matter_id=? ORDER BY created_at DESC LIMIT 1", (firm_id, m["id"])))
+        if last or unread.get(m["id"]):
+            inbox.append({"matter_id": m["id"], "reference": m["reference"],
+                          "title": m["title"], "status": m["status"],
+                          "client_name": m["client_name"],
+                          "unread_count": unread.get(m["id"], 0), "last_message": last})
+    return sorted(inbox, key=lambda x: (x["last_message"] or {}).get("created_at", ""),
+                  reverse=True)
+
+
+def create_document_request(conn, firm_id, matter_id, user_id, title, detail="") -> dict:
+    req = {"id": _id(), "firm_id": firm_id, "matter_id": matter_id,
+           "title": title.strip(), "detail": detail, "status": "pendiente",
+           "requested_by": user_id, "fulfilled_document_id": None,
+           "created_at": _now(), "fulfilled_at": None}
+    conn.execute("INSERT INTO document_requests VALUES (:id,:firm_id,:matter_id,:title,"
+                 ":detail,:status,:requested_by,:fulfilled_document_id,:created_at,"
+                 ":fulfilled_at)", req)
+    return req
+
+
+def list_document_requests(conn, firm_id, matter_id, only_pending=False) -> list:
+    sql = "SELECT * FROM document_requests WHERE firm_id=? AND matter_id=?"
+    if only_pending:
+        sql += " AND status='pendiente'"
+    return _rows(conn.execute(sql + " ORDER BY created_at", (firm_id, matter_id)))
+
+
+def fulfill_document_request(conn, firm_id, matter_id, request_id, document_id) -> bool:
+    cur = conn.execute(
+        "UPDATE document_requests SET status='recibido', fulfilled_document_id=?, "
+        "fulfilled_at=? WHERE firm_id=? AND matter_id=? AND id=? AND status='pendiente'",
+        (document_id, _now(), firm_id, matter_id, request_id))
+    return cur.rowcount > 0

@@ -134,3 +134,8 @@ footer { margin-top: 28px; text-align: center; }
 .citation { font-weight: 800; color: #1d4ed8; white-space: nowrap; }
 .assistant textarea { min-height: 84px; }
 @media (max-width: 640px) { .citation { white-space: normal; } }
+.badge { background:#dc2626; color:#fff; border-radius:999px; padding:2px 9px; font-size:.8rem; font-weight:700; }
+.chat { display:grid; gap:10px; }
+.bubble { border:1px solid #e2e8f0; border-radius:16px; padding:12px 14px; background:#f8fafc; max-width:92%; }
+.bubble.mine { justify-self:end; background:#dbeafe; border-color:#93c5fd; }
+.bubble p { margin:6px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }

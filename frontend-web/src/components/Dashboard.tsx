@@ -9,6 +9,17 @@ export default function Dashboard({ data, user, onOpen, onToggleTask, onDecideRe
 }) {
   return (
     <div className="stack">
+      {(data.unread_count ?? 0) > 0 && (
+        <section className="panel stack">
+          <h2>💬 Mensajes sin leer ({data.unread_count})</h2>
+          {(data.unread_messages ?? []).slice(0, 5).map((m) => (
+            <button key={m.id} className="matter-card" onClick={() => m.matter_id && onOpen(m.matter_id)}>
+              <strong>{m.reference} · {m.sender_name}</strong>
+              <span className="muted small">{m.body}</span>
+            </button>
+          ))}
+        </section>
+      )}
       <section className="semaphores" aria-label="Semáforo del despacho">
         {STATUSES.map((s) => (
           <div key={s.id} className="semaphore">

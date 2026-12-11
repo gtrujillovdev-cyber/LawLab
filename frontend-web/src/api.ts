@@ -1,4 +1,4 @@
-import type { AssistantAnswer, Dashboard, Deadline, Holiday, KnowledgeHit, KnowledgeStatus, Matter, Party, Review, Task, User } from './types';
+import type { AssistantAnswer, Dashboard, Deadline, Holiday, InboxItem, KnowledgeHit, KnowledgeStatus, Matter, Message, Party, Review, Task, User } from './types';
 
 const TOKEN_KEY = 'lawlab-token';
 
@@ -91,6 +91,26 @@ export const api = {
     request<AssistantAnswer>('/api/v2/assistant/ask', {
       method: 'POST', body: JSON.stringify(data),
     }),
+  communications: () => request<InboxItem[]>('/api/v2/communications'),
+  messages: (id: string) => request<Message[]>(`/api/v2/matters/${id}/messages`),
+  sendMessage: (id: string, body: string) =>
+    request<Message>(`/api/v2/matters/${id}/messages`,
+      { method: 'POST', body: JSON.stringify({ body }) }),
+  templateMessage: (id: string, template: string, document = '') =>
+    request(`/api/v2/matters/${id}/messages/template`,
+      { method: 'POST', body: JSON.stringify({ template, document }) }),
+  uploadDocument: async (id: string, file: File, requestId = '') => {
+    const form = new FormData();
+    form.append('file', file); form.append('title', file.name);
+    if (requestId) form.append('request_id', requestId);
+    const token = getToken();
+    const res = await fetch(`/api/v2/matters/${id}/documents/upload`, {
+      method: 'POST', body: form,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Error ${res.status}`);
+    return res.json();
+  },
   jurisprudenceSearch: (data: Record<string, unknown>) =>
     request<Record<string, unknown>>('/api/v2/jurisprudence/search', {
       method: 'POST', body: JSON.stringify(data),

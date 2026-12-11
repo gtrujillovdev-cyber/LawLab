@@ -10,7 +10,7 @@ Todo acceso queda filtrado por firm_id: otro despacho no ve nada (404).
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from services.calculator import calculate_spanish_severance
@@ -71,6 +71,16 @@ class DocumentRequest(BaseModel):
     kind: str = "otro"
     filename: str = ""
     content_text: str = ""
+    visibility: str = "interno"
+
+
+class MessageRequest(BaseModel):
+    body: str
+
+
+class TemplateMessageRequest(BaseModel):
+    template: str  # peticion_documentos | acuse
+    document: str = ""
 
 
 class DocumentVersionRequest(BaseModel):
@@ -151,6 +161,21 @@ def logout(user: dict = Depends(current_user),
 def me(user: dict = Depends(current_user)):
     return {"user": _public_user(user),
             "statuses": store.MATTER_STATUSES, "matter_types": store.MATTER_TYPES}
+
+
+def _client_next_steps(safe: dict) -> list:
+    steps = []
+    pending = [r for r in safe.get("document_requests", []) if r["status"] == "pendiente"]
+    if pending:
+        steps.append(f"Subir {len(pending)} documento(s) que faltan desde su portal.")
+    for d in safe.get("deadlines", []):
+        if d.get("demanda_deadline"):
+            steps.append(f"Fecha límite procesal registrada: {d['demanda_deadline']}. "
+                         "Su despacho le confirmará cualquier actuación.")
+    if not steps:
+        steps.append("Su despacho está trabajando en el expediente y le avisará "
+                     "por mensajes de cualquier novedad.")
+    return steps
 
 
 @router.get("/dashboard")
@@ -241,13 +266,37 @@ def matter_detail(matter_id: str, user: dict = Depends(current_user)):
     conn = store.connect()
     try:
         matter = _visible_matter(conn, user, matter_id)
+        if user["role"] == "cliente":
+            # Portal seguro: sin notas internas, cálculos, borradores ni auditoría.
+            safe = {k: matter.get(k) for k in (
+                "id", "reference", "title", "matter_type", "status",
+                "client_name", "opposing_name", "responsible_name",
+                "created_at", "updated_at")}
+            safe["documents"] = [d for d in store.list_documents(conn, matter_id)
+                                 if d.get("visibility") == "cliente"]
+            safe["deadlines"] = [{k: d.get(k) for k in (
+                "id", "matter_id", "demanda_deadline", "papeleta_deadline",
+                "state", "semaphore")}
+                for d in store.list_deadlines(conn, user["firm_id"], matter_id)]
+            safe["document_requests"] = store.list_document_requests(
+                conn, user["firm_id"], matter_id)
+            safe["next_steps"] = _client_next_steps(safe)
+            safe["unread_count"] = sum(
+                1 for m in store.unread_messages(conn, user["firm_id"], user["id"],
+                                                 user.get("party_id"))
+                if m["matter_id"] == matter_id)
+            return safe
         matter["activities"] = store.list_activities(conn, matter_id)
         matter["documents"] = store.list_documents(conn, matter_id)
         matter["calculations"] = store.list_calculations(conn, matter_id)
         matter["deadlines"] = store.list_deadlines(conn, user["firm_id"], matter_id)
         matter["tasks"] = store.list_tasks(conn, user["firm_id"], matter_id)
-        matter["reviews"] = ([] if user["role"] == "cliente" else
-                             store.list_reviews(conn, user["firm_id"], matter_id))
+        matter["reviews"] = store.list_reviews(conn, user["firm_id"], matter_id)
+        matter["document_requests"] = store.list_document_requests(
+            conn, user["firm_id"], matter_id)
+        matter["unread_count"] = sum(
+            1 for m in store.unread_messages(conn, user["firm_id"], user["id"])
+            if m["matter_id"] == matter_id)
         return matter
     finally:
         conn.close()
@@ -298,9 +347,11 @@ def add_document(matter_id: str, payload: DocumentRequest,
     conn = store.connect()
     try:
         _visible_matter(conn, user, matter_id)
+        visibility = "cliente" if user["role"] == "cliente" else payload.visibility
         doc = store.create_document(conn, user["firm_id"], matter_id, user["id"],
                                     payload.title.strip(), payload.kind,
-                                    payload.filename, payload.content_text)
+                                    payload.filename, payload.content_text,
+                                    visibility=visibility)
         store.add_activity(conn, user["firm_id"], matter_id, user["id"],
                            "documento", f"Documento añadido: {payload.title.strip()}")
         store.audit(conn, user["firm_id"], user["id"], "create", "document", doc["id"])
@@ -316,6 +367,12 @@ def add_version(document_id: str, payload: DocumentVersionRequest,
     _require(user, WRITE_ROLES + ("cliente",))
     conn = store.connect()
     try:
+        doc = store.get_document(conn, user["firm_id"], document_id)
+        if not doc:
+            raise HTTPException(404, "Documento no encontrado.")
+        _visible_matter(conn, user, doc["matter_id"])
+        if user["role"] == "cliente" and doc.get("visibility") != "cliente":
+            raise HTTPException(404, "Documento no encontrado.")
         version = store.add_document_version(conn, user["firm_id"], document_id,
                                              user["id"], payload.filename,
                                              payload.content_text)
@@ -789,3 +846,138 @@ def jurisprudence_search(payload: JurisprudenceRequest,
         conn.close()
     result["review_notice"] = _assistant.REVIEW_NOTICE
     return result
+
+
+# --- Fase 4: portal cliente y comunicaciones ------------------------------
+# Cliente: solo sus expedientes, documentos visibles/subidos, plazos seguros,
+# documentos que faltan y mensajes. Sin notas internas/cálculos/borradores/
+# auditoría ni consejo jurídico directo. Todo auditado, aislado por tenant.
+
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+
+
+@router.get("/communications")
+def communications(user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        return store.communications_inbox(conn, user["firm_id"], user["id"],
+                                          _client_scope(user))
+    finally:
+        conn.close()
+
+
+@router.get("/matters/{matter_id}/messages")
+def list_messages(matter_id: str, user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        messages = store.list_messages(conn, user["firm_id"], matter_id, user["id"])
+        marked = store.mark_messages_read(conn, user["firm_id"], matter_id, user["id"])
+        if marked:
+            store.audit(conn, user["firm_id"], user["id"], "read", "message",
+                        matter_id, f"{marked} mensaje(s)")
+        conn.commit()
+        return messages
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/messages", status_code=201)
+def create_message(matter_id: str, payload: MessageRequest,
+                   user: dict = Depends(current_user)):
+    if not payload.body.strip():
+        raise HTTPException(422, "El mensaje no puede estar vacío.")
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        msg = store.create_message(conn, user["firm_id"], matter_id, user, payload.body)
+        store.audit(conn, user["firm_id"], user["id"], "create", "message", msg["id"],
+                    f"matter={matter_id}")
+        conn.commit()
+        return msg
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/messages/template", status_code=201)
+def template_message(matter_id: str, payload: TemplateMessageRequest,
+                     user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    template = store.MESSAGE_TEMPLATES.get(payload.template)
+    if not template:
+        raise HTTPException(422, "Plantilla no válida.")
+    if payload.template == "peticion_documentos" and not payload.document.strip():
+        raise HTTPException(422, "Indica el documento que se pide.")
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        request = None
+        if payload.template == "peticion_documentos":
+            request = store.create_document_request(
+                conn, user["firm_id"], matter_id, user["id"], payload.document)
+        body = template.format(document=payload.document.strip())
+        msg = store.create_message(conn, user["firm_id"], matter_id, user, body,
+                                   template_key=payload.template)
+        store.audit(conn, user["firm_id"], user["id"], "template", "message", msg["id"],
+                    payload.template)
+        conn.commit()
+        return {"message": msg, "document_request": request}
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/documents/upload", status_code=201)
+async def upload_document(matter_id: str, file: UploadFile = File(...),
+                          title: str = Form(""), kind: str = Form("otro"),
+                          request_id: str = Form(""),
+                          user: dict = Depends(current_user)):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(422, "El archivo está vacío.")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "Archivo demasiado grande (máx. 15 MB).")
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        doc_title = title.strip() or (file.filename or "Documento")
+        doc = store.create_document(
+            conn, user["firm_id"], matter_id, user["id"], doc_title, kind,
+            file.filename or "", visibility="cliente",
+            content_bytes=raw, content_type=file.content_type or "")
+        fulfilled = bool(request_id and store.fulfill_document_request(
+            conn, user["firm_id"], matter_id, request_id, doc["id"]))
+        store.add_activity(conn, user["firm_id"], matter_id, user["id"], "documento",
+                           f"Documento subido: {doc_title}")
+        store.audit(conn, user["firm_id"], user["id"], "upload", "document", doc["id"],
+                    f"bytes={len(raw)} request_fulfilled={fulfilled}")
+        conn.commit()
+        doc["request_fulfilled"] = fulfilled
+        return doc
+    finally:
+        conn.close()
+
+
+@router.post("/documents/{document_id}/versions/upload", status_code=201)
+async def upload_version(document_id: str, file: UploadFile = File(...),
+                         user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("cliente",))
+    raw = await file.read()
+    if not raw or len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(422, "Archivo vacío o demasiado grande (máx. 15 MB).")
+    conn = store.connect()
+    try:
+        doc = store.get_document(conn, user["firm_id"], document_id)
+        if not doc:
+            raise HTTPException(404, "Documento no encontrado.")
+        _visible_matter(conn, user, doc["matter_id"])
+        if user["role"] == "cliente" and doc.get("visibility") != "cliente":
+            raise HTTPException(404, "Documento no encontrado.")
+        version = store.add_document_version(
+            conn, user["firm_id"], document_id, user["id"], file.filename or "",
+            content_bytes=raw, content_type=file.content_type or "")
+        store.audit(conn, user["firm_id"], user["id"], "upload_version",
+                    "document", document_id, f"v{version['version']}")
+        conn.commit()
+        return version
+    finally:
+        conn.close()

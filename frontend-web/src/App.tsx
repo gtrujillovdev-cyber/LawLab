@@ -7,9 +7,10 @@ import Login from './components/Login';
 import MatterDetail from './components/MatterDetail';
 import { AssistantPanel, LegislationSearch } from './components/Assistant';
 import { DeadlineCalendar } from './components/Deadlines';
+import { ClientPortal, Inbox } from './components/Communications';
 import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente';
+type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -32,12 +33,12 @@ export default function App() {
 
   useEffect(() => {
     if (!getToken()) return;
-    api.me().then(async ({ user: u }) => { setUser(u); await load(u); })
+    api.me().then(async ({ user: u }) => { setUser(u); if (u.role === 'cliente') setView('portal'); await load(u); })
       .catch(() => setToken(null));
   }, [load]);
 
   if (!user) {
-    return <Login onLogin={async (u) => { setUser(u); await load(u); }} />;
+    return <Login onLogin={async (u) => { setUser(u); if (u.role === 'cliente') setView('portal'); await load(u); }} />;
   }
 
   const open = (id: string) => { setOpenId(id); setView('expediente'); };
@@ -76,8 +77,10 @@ export default function App() {
       </header>
 
       <nav className="main-nav">
-        {([['hoy', '🏠 Hoy'], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación']] as const)
-          .filter(([v]) => (v !== 'clientes' && v !== 'legislacion') || user.role !== 'cliente')
+        {([['portal', '🏠 Mi portal'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación']] as const)
+          .filter(([v]) => user.role === 'cliente'
+            ? (v === 'portal' || v === 'mensajes')
+            : v !== 'portal')
           .map(([v, label]) => (
             <button key={v} className={view === v ? 'nav active' : 'nav'}
               onClick={() => setView(v)}>{label}</button>
@@ -86,6 +89,15 @@ export default function App() {
 
       <main className="content">
         {error && <p className="error">{error}</p>}
+        {view === 'portal' && user.role === 'cliente' && (
+          <><h1>Mi portal</h1>
+          <ClientPortal matters={matters} user={user} onOpen={open}
+            unread={dash?.unread_count ?? 0} /></>
+        )}
+        {view === 'mensajes' && (
+          <><h1>Comunicaciones{dash?.unread_count ? ` (${dash.unread_count} sin leer)` : ''}</h1>
+          <Inbox onOpen={open} /></>
+        )}
         {view === 'hoy' && (
           <>
             <h1>Hoy en el despacho</h1>
@@ -145,7 +157,7 @@ export default function App() {
         )}
       </main>
       <footer className="muted small">
-        LawLab fase 3 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
+        LawLab fase 4 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
       </footer>
     </div>
   );

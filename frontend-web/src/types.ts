@@ -20,6 +20,7 @@ export interface Matter {
   created_at: string; updated_at: string;
   activities?: Activity[]; documents?: MatterDocument[]; calculations?: Calculation[];
   deadlines?: Deadline[]; tasks?: Task[]; reviews?: Review[];
+  document_requests?: DocumentRequest[]; next_steps?: string[]; unread_count?: number;
 }
 
 export interface Activity {
@@ -34,7 +35,7 @@ export interface DocVersion {
 }
 
 export interface MatterDocument {
-  id: string; title: string; kind: string; created_at: string;
+  id: string; title: string; kind: string; visibility?: string; created_at: string;
   updated_at: string; versions: DocVersion[];
 }
 
@@ -54,6 +55,7 @@ export interface Dashboard {
   waiting_review: Matter[]; recent_matters: Matter[]; recent_activity: Activity[];
   upcoming_deadlines: Deadline[]; pending_tasks: Task[];
   my_pending_tasks: Task[]; review_queue: Review[]; holidays_note: string;
+  unread_messages?: Message[]; unread_count?: number;
 }
 
 export const STATUSES: { id: string; label: string; color: string }[] = [
@@ -153,4 +155,20 @@ export interface KnowledgeStatus {
   norms: Record<string, string>;
   internal: { ingested: boolean; note: string };
   review_notice: string;
+}
+
+// --- Fase 4: portal cliente y comunicaciones ---
+export interface Message {
+  id: string; matter_id: string; sender_user_id: string; sender_role: string;
+  sender_name: string; body: string; template_key: string; created_at: string;
+  read: boolean | number; reference?: string; matter_title?: string;
+}
+export interface DocumentRequest {
+  id: string; matter_id: string; title: string; detail: string;
+  status: 'pendiente' | 'recibido'; created_at: string;
+}
+export interface InboxItem {
+  matter_id: string; reference: string; title: string; status: string;
+  client_name: string | null; unread_count: number;
+  last_message: { body: string; created_at: string; sender_role: string } | null;
 }

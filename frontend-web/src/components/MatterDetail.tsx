@@ -3,14 +3,15 @@ import { api } from '../api';
 import { STATUSES, eur, statusColor, statusLabel, type Matter, type User } from '../types';
 import { DeadlineCard, TaskList } from './Deadlines';
 import { AssistantPanel } from './Assistant';
+import { MessageThread } from './Communications';
 
-const TABS = ['Resumen', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos', 'Asistente'] as const;
+const TABS = ['Resumen', 'Comunicaciones', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos', 'Asistente'] as const;
 
 export default function MatterDetail({ id, user, onBack, onChanged }: {
   id: string; user: User; onBack: () => void; onChanged: () => void;
 }) {
   const [matter, setMatter] = useState<Matter | null>(null);
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Resumen');
+  const [tab, setTab] = useState<(typeof TABS)[number]>(user.role === 'cliente' ? 'Comunicaciones' : 'Resumen');
   const [error, setError] = useState('');
   const canWrite = user.role === 'abogado' || user.role === 'equipo';
 
@@ -48,13 +49,25 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
       {error && <p className="error">{error}</p>}
 
       <nav className="tabs">
-        {TABS.filter((t) => t !== 'Asistente' || canWrite).map((t) => (
+        {TABS.filter((t) => (t !== 'Asistente' || canWrite)
+          && (user.role !== 'cliente' || t === 'Comunicaciones' || t === 'Resumen')).map((t) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'}
             onClick={() => setTab(t)}>{t}</button>
         ))}
       </nav>
 
-      {tab === 'Resumen' && (
+      {tab === 'Comunicaciones' && (
+        <MessageThread matterId={id} user={user} onChanged={onChanged} />
+      )}
+
+      {tab === 'Resumen' && user.role === 'cliente' && (
+        <section className="panel stack">
+          {(matter.next_steps ?? []).map((s) => <p key={s}>➡️ {s}</p>)}
+          <p className="muted">Documentos que faltan: {(matter.document_requests ?? [])
+            .filter((r) => r.status === 'pendiente').map((r) => r.title).join(', ') || 'ninguno'}</p>
+        </section>
+      )}
+      {tab === 'Resumen' && user.role !== 'cliente' && (
         <section className="panel stack">
           <p>{matter.summary || 'Sin resumen todavía.'}</p>
           <div className="facts">

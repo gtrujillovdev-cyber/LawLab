@@ -135,8 +135,10 @@ los endpoints históricos de chat/drafting sueltos y el RAG sin versionar.
    checklists y cola de revisión del abogado.
 3. **IA útil y citada**: intake guiado, extracción con confirmación,
    legislación BOE versionada con citas, borradores desde plantillas.
-4. **Portal cliente y comunicaciones**: subida guiada de documentos, estado
-   del caso, correo vinculado al expediente.
+4. **Portal cliente y comunicaciones** (hecha 11 dic 2026): portal seguro
+   solo con expedientes propios, subida binaria guiada con solicitudes de
+   documentos, mensajes por expediente con leído/no leído, bandeja,
+   plantillas y notificaciones internas; sin email/WhatsApp externo.
 5. **Escala**: segundo despacho (multi-tenant real), informes, facturación
    y medición de tiempo ahorrado.
 
