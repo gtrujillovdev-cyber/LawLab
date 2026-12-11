@@ -63,7 +63,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
 
       {tab === 'Resumen' && user.role === 'cliente' && (
         <section className="panel stack">
-          {(matter.next_steps ?? []).map((s) => <p key={s}>➡️ {s}</p>)}
+          {(matter.next_steps ?? []).map((s) => <p key={s}>{s}</p>)}
           <p className="muted">Documentos que faltan: {(matter.document_requests ?? [])
             .filter((r) => r.status === 'pendiente').map((r) => r.title).join(', ') || 'ninguno'}</p>
         </section>
@@ -92,7 +92,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
       {tab === 'Plazos y tareas' && (
         <div className="stack">
           <section className="panel stack">
-            <h2>🚦 Plazo de caducidad del despido</h2>
+            <h2>Plazo de caducidad del despido</h2>
             {(matter.deadlines ?? []).map((d) =>
               <DeadlineCard key={d.id} deadline={d} />)}
             {(matter.deadlines ?? []).length === 0 &&
@@ -101,14 +101,14 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
                 determinista, nunca la IA.</p>}
             {(matter.deadlines ?? []).flatMap((d) => d.result.citations)
               .filter((c, i, all) => all.indexOf(c) === i)
-              .map((c) => <p key={c} className="muted small">⚖️ {c}</p>)}
+              .map((c) => <p key={c} className="muted small">{c}</p>)}
             {canWrite && <DeadlineForm
               initial={matter.deadlines?.[0]}
               onSubmit={(data) => act(() => api.dismissalDeadline(id, data))} />}
           </section>
 
           <section className="panel stack">
-            <h2>✅ Tareas y checklist
+            <h2>Tareas y checklist
               ({(matter.tasks ?? []).filter((t) => t.status === 'pendiente').length}
               {' '}pendientes)</h2>
             <TaskList tasks={matter.tasks ?? []} showMatter={false}
@@ -117,7 +117,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
             {canWrite && (
               <>
                 <button onClick={() => act(() => api.checklistDespido(id))}>
-                  📋 Aplicar checklist documental de despido (triaje)
+                  Aplicar checklist documental de despido (triaje)
                 </button>
                 <TaskForm onSubmit={(data) => act(() => api.createTask(id, data))} />
               </>)}
@@ -163,7 +163,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
         <section className="panel stack">
           {(matter.documents ?? []).map((doc) => (
             <article key={doc.id} className="doc">
-              <strong>📄 {doc.title}</strong>
+              <strong>{doc.title}</strong>
               <span className="muted"> {doc.kind}</span>
               <ul>
                 {doc.versions.map((v) => (
@@ -197,7 +197,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
                 <div><span>Meses pre/post 2012</span>
                   <strong>{c.result.months_pre_reform} / {c.result.months_post_reform}</strong></div>
               </div>
-              {(c.result.warnings ?? []).map((w) => <p key={w} className="warn">⚠️ {w}</p>)}
+              {(c.result.warnings ?? []).map((w) => <p key={w} className="warn">{w}</p>)}
             </article>
           ))}
           {(matter.calculations ?? []).length === 0 &&

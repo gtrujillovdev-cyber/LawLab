@@ -122,6 +122,12 @@ export const api = {
   inboxSimulate: () => request<any>('/api/v2/inbox/simulate', { method: 'POST' }),
   inboxImport: (data: Record<string, unknown>) =>
     request<any>('/api/v2/inbox/import', { method: 'POST', body: JSON.stringify(data) }),
+  inboxPaste: (data: Record<string, unknown>) =>
+    request<any>('/api/v2/inbox/paste', { method: 'POST', body: JSON.stringify(data) }),
+  inboxEmailImport: (raw: string) =>
+    request<any>('/api/v2/inbox/email/import', { method: 'POST', body: JSON.stringify({ raw }) }),
+  inboxRestore: (id: string) =>
+    request<any>(`/api/v2/inbox/${id}/restore`, { method: 'POST' }),
   inboxDecision: (id: string, data: Record<string, unknown>) =>
     request<any>(`/api/v2/inbox/${id}/decision`,
       { method: 'POST', body: JSON.stringify(data) }),
@@ -158,6 +164,16 @@ export const api = {
   fees: (id: string) => request<unknown[]>(`/api/v2/matters/${id}/fees`),
   createFee: (id: string, data: Record<string, unknown>) =>
     request(`/api/v2/matters/${id}/fees`,
+      { method: 'POST', body: JSON.stringify(data) }),
+  whatsappConversations: () => request<any[]>('/api/v2/whatsapp/conversations'),
+  whatsappSimulate: (data: Record<string, unknown>) =>
+    request<any>('/api/v2/whatsapp/simulate',
+      { method: 'POST', body: JSON.stringify(data) }),
+  whatsappAttachment: (id: string, data: Record<string, unknown>) =>
+    request<any>(`/api/v2/whatsapp/conversations/${id}/attachment`,
+      { method: 'POST', body: JSON.stringify(data) }),
+  whatsappReplyDecision: (id: string, msgId: string, data: Record<string, unknown>) =>
+    request<any>(`/api/v2/whatsapp/conversations/${id}/replies/${msgId}/decision`,
       { method: 'POST', body: JSON.stringify(data) }),
   jurisprudenceSearch: (data: Record<string, unknown>) =>
     request<Record<string, unknown>>('/api/v2/jurisprudence/search', {

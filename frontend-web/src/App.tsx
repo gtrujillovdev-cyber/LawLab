@@ -12,13 +12,14 @@ import Reports from './components/Reports';
 import TriageView from './components/Triage';
 import InboxAssistant from './components/InboxAssistant';
 import Drafts from './components/Drafts';
+import SignQueue from './components/SignQueue';
 import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes' | 'triaje' | 'asistente' | 'escritos';
+type View = 'firmar' | 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes' | 'triaje' | 'asistente' | 'escritos';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [view, setView] = useState<View>('hoy');
+  const [view, setView] = useState<View>('firmar');
   const [dash, setDash] = useState<Dash | null>(null);
   const [matters, setMatters] = useState<Matter[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
@@ -71,7 +72,7 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <div>
-          <strong className="logo">⚖️ LawLab</strong>
+          <strong className="logo">LawLab</strong>
           <span className="muted"> {user.firm_name}</span>
         </div>
         <div className="user-box">
@@ -81,18 +82,32 @@ export default function App() {
       </header>
 
       <nav className="main-nav">
-        {([['portal', '🏠 Mi portal'], ['asistente', '🤖 Asistente'], ['escritos', '✍️ Escritos'], ['triaje', '🧭 Triaje'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación'], ['informes', '📊 Informes']] as const)
-          .filter(([v]) => user.role === 'cliente'
-            ? (v === 'portal' || v === 'mensajes' || v === 'triaje')
-            : v !== 'portal')
-          .map(([v, label]) => (
-            <button key={v} className={view === v ? 'nav active' : 'nav'}
-              onClick={() => setView(v)}>{label}</button>
-          ))}
+        {user.role === 'cliente' ? (<>
+          <button className={view === 'portal' ? 'nav active' : 'nav'} onClick={() => setView('portal')}>Mi caso</button>
+          <button className={view === 'mensajes' ? 'nav active' : 'nav'} onClick={() => setView('mensajes')}>Mensajes{dash?.unread_count ? ` (${dash.unread_count})` : ''}</button>
+          <button className={view === 'triaje' ? 'nav active' : 'nav'} onClick={() => setView('triaje')}>Nueva consulta</button>
+        </>) : (<>
+          <button className={view === 'firmar' ? 'nav active' : 'nav'} onClick={() => setView('firmar')}>Para firmar</button>
+          <button className={view === 'asistente' ? 'nav active' : 'nav'} onClick={() => setView('asistente')}>Bandeja</button>
+          <button className={view === 'mensajes' ? 'nav active' : 'nav'} onClick={() => setView('mensajes')}>Mensajes{dash?.unread_count ? ` (${dash.unread_count})` : ''}</button>
+          <details className="more-nav"><summary>Más</summary>
+            <div className="more-menu">
+              {([['tablero','Expedientes'],['plazos','Plazos'],['clientes','Clientes'],
+                 ['legislacion','Legislación'],['informes','Informes'],['hoy','Resumen del día']] as const)
+                .map(([v,label]) => (
+                  <button key={v} className="nav" onClick={(e) => {
+                    setView(v); e.currentTarget.closest('details')?.removeAttribute('open');
+                  }}>{label}</button>))}
+            </div>
+          </details>
+        </>)}
       </nav>
 
       <main className="content">
         {error && <p className="error">{error}</p>}
+        {view === 'firmar' && user.role !== 'cliente' && (
+          <SignQueue user={user} onOpen={open} onChanged={refresh} />
+        )}
         {view === 'portal' && user.role === 'cliente' && (
           <><h1>Mi portal</h1>
           <ClientPortal matters={matters} user={user} onOpen={open}
@@ -172,7 +187,7 @@ export default function App() {
         )}
         {view === 'expediente' && openId && (
           <MatterDetail id={openId} user={user}
-            onBack={() => setView('tablero')} onChanged={refresh} />
+            onBack={() => setView('firmar')} onChanged={refresh} />
         )}
       </main>
       <footer className="muted small">

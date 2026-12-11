@@ -22,7 +22,7 @@ export function MessageThread({ matterId, user, onChanged }: {
   };
   return (
     <section className="panel stack">
-      <h2>💬 Comunicaciones</h2>
+      <h2>Comunicaciones</h2>
       {error && <p className="error">{error}</p>}
       <div className="chat">
         {messages.map((m) => (
@@ -47,9 +47,9 @@ export function MessageThread({ matterId, user, onChanged }: {
               placeholder="Documento a pedir (p. ej. últimas 3 nóminas)" />
             <button disabled={!doc.trim()} onClick={() =>
               act(() => api.templateMessage(matterId, 'peticion_documentos', doc))}>
-              📎 Pedir documento</button>
+              Pedir documento</button>
             <button onClick={() => act(() => api.templateMessage(matterId, 'acuse'))}>
-              ✅ Enviar acuse</button>
+              Enviar acuse</button>
           </div>
         </div>
       )}
@@ -83,7 +83,7 @@ export function ClientPortal({ matters, user, onOpen, unread }: {
   return (
     <div className="stack">
       <section className="panel stack">
-        <h2>👋 Hola, {user.name}</h2>
+        <h2>Hola, {user.name}</h2>
         <p className="muted">Este es su portal: estado de sus expedientes, documentos
           que faltan y mensajes con su despacho. No sustituye el consejo de su abogado.</p>
         {unread > 0 && <p><span className="badge">{unread} mensaje(s) sin leer</span></p>}
@@ -111,11 +111,11 @@ function ClientMatter({ id, user, onOpen }: { id: string; user: User; onOpen: (i
         {(m.unread_count ?? 0) > 0 && <span className="badge">{m.unread_count} sin leer</span>}
       </div>
       <h3>{m.title}</h3>
-      {(m.next_steps ?? []).map((s) => <p key={s}>➡️ {s}</p>)}
+      {(m.next_steps ?? []).map((s) => <p key={s}>{s}</p>)}
       {(m.deadlines ?? []).map((d) => (
-        <p key={d.id} className="muted">🚦 Fecha límite procesal: <strong>{fmtDate(d.demanda_deadline)}</strong></p>
+        <p key={d.id} className="muted">Fecha límite procesal: <strong>{fmtDate(d.demanda_deadline)}</strong></p>
       ))}
-      <h4>📎 Documentos que faltan ({pending.length})</h4>
+      <h4>Documentos que faltan ({pending.length})</h4>
       {pending.map((r) => <p key={r.id}>• {r.title}</p>)}
       {pending.length === 0 && <p className="muted">No falta ningún documento solicitado.</p>}
       <form className="stack" onSubmit={async (e) => {
@@ -131,11 +131,11 @@ function ClientMatter({ id, user, onOpen }: { id: string; user: User; onOpen: (i
         <button className="primary" type="submit" disabled={!file}>Subir documento</button>
         {error && <p className="error">{error}</p>}
       </form>
-      <h4>📄 Sus documentos ({(m.documents ?? []).length})</h4>
+      <h4>Sus documentos ({(m.documents ?? []).length})</h4>
       {(m.documents ?? []).map((d) => (
         <p key={d.id} className="small">{d.title} · v{d.versions[0]?.version ?? 1} · {d.versions[0]?.filename}</p>
       ))}
-      <button onClick={() => onOpen(id)}>💬 Ver mensajes del expediente</button>
+      <button onClick={() => onOpen(id)}>Ver mensajes del expediente</button>
       <span className="muted small">Usuario: {user.email}</span>
     </section>
   );

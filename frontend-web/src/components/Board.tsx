@@ -13,8 +13,8 @@ export function MatterCard({ matter, onOpen }: {
         <span className="chip" style={{ background: statusColor(matter.status) }}>
           {matter.matter_type}
         </span>
-        <span>📄 {matter.document_count}</span>
-        <span>🕘 {matter.activity_count}</span>
+        <span>{matter.document_count}</span>
+        <span>{matter.activity_count}</span>
         <span className="muted">{matter.responsible_name ?? ''}</span>
       </span>
     </button>

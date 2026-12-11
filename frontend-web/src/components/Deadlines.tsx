@@ -83,7 +83,7 @@ export function TaskList({ tasks, onToggle, onOpen, showMatter = true }: {
   onOpen?: (id: string) => void;
   showMatter?: boolean;
 }) {
-  if (tasks.length === 0) return <p className="muted">Sin tareas pendientes. 🎉</p>;
+  if (tasks.length === 0) return <p className="muted">Sin tareas pendientes. </p>;
   return (
     <ul className="task-list">
       {tasks.map((t) => (
@@ -134,10 +134,10 @@ export function ReviewQueue({ reviews, user, onDecide, onOpen }: {
                 onChange={(e) => setNotes({ ...notes, [r.id]: e.target.value })} />
               <button className="primary"
                 onClick={() => onDecide(r, 'aprobada', notes[r.id] ?? '')}>
-                ✅ Aprobar
+                Aprobar
               </button>
               <button onClick={() => onDecide(r, 'devuelta', notes[r.id] ?? '')}>
-                ↩️ Devolver
+                ↩Devolver
               </button>
             </div>
           )}

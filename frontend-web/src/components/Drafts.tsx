@@ -30,7 +30,7 @@ export default function Drafts({ user, matterId, onOpen }: {
   return (
     <div className="stack">
       <section className="panel stack">
-        <h2>✍️ Escritos para leer y dar OK
+        <h2>Escritos para leer y dar OK
           ({drafts.filter((d) => d.status === 'para_ok').length})</h2>
         <p className="muted small">Demanda, papeleta y reclamación desde
           plantillas limpias, con [PENDIENTE] lo no confirmado y citas.
@@ -51,7 +51,7 @@ export default function Drafts({ user, matterId, onOpen }: {
               <button className="ghost" onClick={() => {
                 setSelected(draft); setBody(draft.body);
               }}>
-                {draft.status === 'para_ok' ? '🟠' : '✅'} {draft.kind_label}
+                {draft.status === 'para_ok' ? '' : ''} {draft.kind_label}
               </button>
               <p className="muted small">{draft.status} · v{draft.current_version}</p>
             </article>
@@ -69,7 +69,7 @@ export default function Drafts({ user, matterId, onOpen }: {
                   () => api.decideDraft(selected.id,
                     { decision: 'aprobar', edited_body: body }),
                   'Escrito aprobado. Presentación externa pendiente.')}>
-                  ✅ Dar OK
+                  Dar OK
                 </button>
                 <button className="ghost" onClick={() => act(
                   () => api.decideDraft(selected.id, { decision: 'rechazar' }),

@@ -5,7 +5,7 @@ import type { AssistantAnswer, KnowledgeHit } from '../types';
 export function ReviewNotice() {
   return (
     <p className="review-notice">
-      ⚠️ <strong>Revisión humana obligatoria:</strong> borrador de trabajo citado;
+      <strong>Revisión humana obligatoria:</strong> borrador de trabajo citado;
       el abogado decide y firma. Nada se envía ni se presenta solo.
     </p>
   );
@@ -59,7 +59,7 @@ export function LegislationSearch() {
           <input placeholder="p. ej. indemnización despido improcedente, o art. 56 ET"
             value={query} onChange={(e) => setQuery(e.target.value)} required />
         </label>
-        <button className="primary" type="submit">🔎 Buscar con cita</button>
+        <button className="primary" type="submit">Buscar con cita</button>
       </form>
       {error && <p className="error">{error}</p>}
       {searched && hits.length === 0 && internal.length === 0 && (
@@ -92,7 +92,7 @@ export function AssistantPanel({ matterId }: { matterId?: string }) {
 
   return (
     <section className="panel stack assistant">
-      <h2>🤖 Asistente jurídico citado</h2>
+      <h2>Asistente jurídico citado</h2>
       <ReviewNotice />
       <p className="muted small">
         Responde solo desde fuentes recuperadas: legislación BOE por artículo,

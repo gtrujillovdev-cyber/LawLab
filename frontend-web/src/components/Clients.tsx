@@ -19,7 +19,7 @@ export default function Clients({ parties, canWrite, onCreate }: {
           <div className="card-grid">
             {list.map((p) => (
               <article key={p.id} className="party-card">
-                <strong>{p.kind === 'cliente' ? '🧑' : '🏢'} {p.name}</strong>
+                <strong>{p.kind === 'cliente' ? '' : ''} {p.name}</strong>
                 <span className="muted">{p.email || 'Sin correo'} · {p.matter_count ?? 0} expedientes</span>
                 {p.notes && <span className="muted">{p.notes}</span>}
               </article>

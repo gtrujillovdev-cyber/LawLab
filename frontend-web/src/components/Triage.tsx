@@ -160,12 +160,12 @@ export default function TriageView({ user, onOpen, onChanged }: {
             {' '}· confianza {a.classification.confidence} · {selected.status}</p>
           <p>{a.summary}</p>
           {a.flags.length > 0 && (<>
-            <h3>🚩 Banderas de riesgo / nulidad</h3>
+            <h3>Banderas de riesgo / nulidad</h3>
             <ul>{a.flags.map((f) => <li key={f.key}><strong>{f.label}</strong>
               <span className="muted small"> ({f.evidence.join(', ')})</span></li>)}</ul>
           </>)}
           {a.deadline_potential && (
-            <p>🚦 <strong>Plazo potencial sin confirmar:</strong> papeleta/demanda
+            <p><strong>Plazo potencial sin confirmar:</strong> papeleta/demanda
               hasta {fmtDate(a.deadline_potential.demanda_deadline)} ·
               semáforo {a.deadline_potential.semaphore.level}.
               <span className="muted small"> {a.deadline_potential.warnings.join(' ')}</span></p>

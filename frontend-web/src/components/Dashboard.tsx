@@ -11,7 +11,7 @@ export default function Dashboard({ data, user, onOpen, onToggleTask, onDecideRe
     <div className="stack">
       {(data.unread_count ?? 0) > 0 && (
         <section className="panel stack">
-          <h2>💬 Mensajes sin leer ({data.unread_count})</h2>
+          <h2>Mensajes sin leer ({data.unread_count})</h2>
           {(data.unread_messages ?? []).slice(0, 5).map((m) => (
             <button key={m.id} className="matter-card" onClick={() => m.matter_id && onOpen(m.matter_id)}>
               <strong>{m.reference} · {m.sender_name}</strong>
@@ -31,7 +31,7 @@ export default function Dashboard({ data, user, onOpen, onToggleTask, onDecideRe
       </section>
 
       <section className="panel stack">
-        <h2>🚦 Vencimientos próximos ({data.upcoming_deadlines.length})</h2>
+        <h2>Vencimientos próximos ({data.upcoming_deadlines.length})</h2>
         {data.upcoming_deadlines.length === 0
           ? <p className="muted">Sin plazos calculados todavía.</p>
           : data.upcoming_deadlines.map((d) =>
@@ -52,7 +52,7 @@ export default function Dashboard({ data, user, onOpen, onToggleTask, onDecideRe
             </div>)}
         </section>
         <section className="panel stack">
-          <h2>✅ Mis tareas pendientes ({data.my_pending_tasks.length})</h2>
+          <h2>Mis tareas pendientes ({data.my_pending_tasks.length})</h2>
           <TaskList tasks={data.my_pending_tasks} onToggle={onToggleTask}
             onOpen={onOpen} />
         </section>

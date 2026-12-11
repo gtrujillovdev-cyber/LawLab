@@ -15,7 +15,7 @@ type Item = {
 type Digest = { para_firmar: number; by_urgency: Record<string, number> };
 
 const ICON: Record<string, string> = {
-  critica: '🔴', alta: '🟠', media: '🟡', baja: '🟢',
+  critica: '', alta: '', media: '', baja: '',
 };
 
 export default function InboxAssistant({ user, onOpen }: {
@@ -29,6 +29,8 @@ export default function InboxAssistant({ user, onOpen }: {
     subject: '', body: '', channel: 'email' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [paste, setPaste] = useState('');
+  const [eml, setEml] = useState('');
 
   const load = useCallback(async () => {
     const [list, dig] = await Promise.all([api.inbox(), api.inboxDigest()]);
@@ -86,6 +88,35 @@ export default function InboxAssistant({ user, onOpen }: {
         <button className="primary" type="submit">Ingerir y triar</button>
       </form>
 
+
+      <form className="panel form" onSubmit={(e) => {
+        e.preventDefault();
+        act(() => api.inboxPaste({ text: paste, channel: 'whatsapp' }),
+          'Pegado ingerido y triado.');
+        setPaste('');
+      }}>
+        <h3>Pegar mensaje (WhatsApp / correo / texto)</h3>
+        <textarea placeholder="Pega aquí el mensaje del cliente…" rows={4}
+          required value={paste} onChange={(e) => setPaste(e.target.value)} />
+        <button className="primary" type="submit">Ingerir pegado y triar</button>
+      </form>
+
+      <form className="panel form" onSubmit={(e) => {
+        e.preventDefault();
+        act(() => api.inboxEmailImport(eml),
+          'Correo clasificado: consulta a triaje o descartable revisable.');
+        setEml('');
+      }}>
+        <h3>Importar correo (.eml o texto)</h3>
+        <input type="file" accept=".eml,.txt" onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (f) setEml(await f.text());
+        }} />
+        <textarea placeholder="…o pega el correo completo" rows={4}
+          required value={eml} onChange={(e) => setEml(e.target.value)} />
+        <button className="primary" type="submit">Clasificar correo</button>
+      </form>
+
       {error && <p className="error">{error}</p>}
       {notice && <p className="muted">{notice}</p>}
 
@@ -111,12 +142,12 @@ export default function InboxAssistant({ user, onOpen }: {
             <h3>{selected.intent_label} — propuesta para firmar</h3>
             <p className="muted">{selected.body}</p>
             {selected.proposal.analysis?.flags?.map((f) => (
-              <span key={f.label} className="chip">⚠️ {f.label}</span>))}
+              <span key={f.label} className="chip">{f.label}</span>))}
             <p><strong>Siguiente paso:</strong> {selected.proposal.next_step}</p>
             {selected.proposal.analysis?.legal?.claims?.slice(0, 4)
               .map((c) => (
                 <p key={c.citation} className="muted small">
-                  📚 {c.citation}</p>))}
+                  {c.citation}</p>))}
             <label>Respuesta inicial propuesta
               <textarea rows={7} value={reply}
                 onChange={(e) => setReply(e.target.value)} />
@@ -127,7 +158,7 @@ export default function InboxAssistant({ user, onOpen }: {
                   () => api.inboxDecision(selected.id,
                     { decision: 'firmar', edited_reply: reply }),
                   'Firmado. Queda en el expediente; no se ha enviado fuera.')}>
-                  ✍️ Firmar
+                  Firmar
                 </button>
                 <button className="ghost" onClick={() => act(
                   () => api.inboxDecision(selected.id,
@@ -141,6 +172,12 @@ export default function InboxAssistant({ user, onOpen }: {
                     { decision: 'editar', edited_reply: reply }),
                   'Edición guardada para firma.')}>
                   Guardar edición
+                </button>)}
+              {selected.status === 'descartable' && (
+                <button className="ghost" onClick={() => act(
+                  () => api.inboxRestore(selected.id),
+                  'Recuperado a la cola para firmar.')}>
+                  Recuperar (era consulta)
                 </button>)}
               {selected.matter_id && (
                 <button className="ghost"

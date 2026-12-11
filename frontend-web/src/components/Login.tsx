@@ -22,9 +22,9 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   return (
     <main className="login-wrap">
       <section className="login-card">
-        <div className="brand-mark">⚖️</div>
+        <div className="brand-mark"></div>
         <h1>LawLab</h1>
-        <p className="muted">El despacho laboralista, ordenado. Fase 1 · núcleo del despacho.</p>
+        <p className="muted">Asistente jurídico del despacho. Lo que espera su firma, primero.</p>
         <form onSubmit={submit}>
           <label>Correo
             <input value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -34,7 +34,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
               onChange={(e) => setPassword(e.target.value)} required />
           </label>
           {error && <p className="error">{error}</p>}
-          <button className="primary big" type="submit">Entrar al despacho</button>
+          <button className="primary big" type="submit">Entrar</button>
         </form>
         <p className="muted small">
           Demo ficticia: abogado@ / equipo@ / admin@ / cliente@demo.lawlab · demo1234
