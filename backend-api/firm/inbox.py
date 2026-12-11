@@ -301,6 +301,66 @@ def decide(conn, user, item_id, decision, edited_reply=""):
     return get_item(conn, user["firm_id"], item_id)
 
 
+def ingest_noise(conn, user, payload, reasons):
+    """Correo/ruido: queda descartable revisable, sin triaje ni expediente."""
+    ensure_table(conn)
+    firm_id = user["firm_id"]
+    body = (payload.get("body") or "").strip()
+    subject = (payload.get("subject") or "").strip()
+    dedupe = hashlib.sha256(
+        f"email|{payload.get('external_id') or payload.get('sender_email')}"
+        f"|{subject}|{body}".encode()).hexdigest()
+    existing = _row(store._one(conn.execute(
+        "SELECT * FROM inbox_items WHERE firm_id=? AND dedupe_hash=?",
+        (firm_id, dedupe))))
+    if existing:
+        return existing, True
+    proposal = {"summary_lines": ["No parece consulta de cliente.",
+                                  "; ".join(reasons),
+                                  "Descartable revisable: no ha pasado "
+                                  "a triaje."],
+                "reply_draft": "", "next_step": "Revisar y descartar o "
+                "recuperar si era una consulta.",
+                "intent": "otro", "analysis": None, "sent_external": False,
+                "classification": {"is_client_query": False,
+                                   "reasons": reasons}}
+    item_id, now = store._id(), store._now()
+    conn.execute(
+        "INSERT INTO inbox_items (id, firm_id, channel, external_id, "
+        "dedupe_hash, sender_name, sender_email, subject, body, "
+        "received_at, intent, urgency, summary, proposal_json, status, "
+        "created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (item_id, firm_id, "email", payload.get("external_id") or "",
+         dedupe, payload.get("sender_name") or "",
+         payload.get("sender_email") or "", subject, body,
+         payload.get("received_at") or now, "otro", "baja",
+         " ".join(proposal["summary_lines"]),
+         json.dumps(proposal, ensure_ascii=False), "descartable", now))
+    store.audit(conn, firm_id, user["id"], "inbox_noise", "inbox_item",
+                item_id, "; ".join(reasons)[:160])
+    return get_item(conn, firm_id, item_id), False
+
+
+def restore_noise(conn, user, item_id):
+    item = get_item(conn, user["firm_id"], item_id)
+    if not item:
+        return None
+    if item["status"] != "descartable":
+        raise ValueError("Solo se recupera lo descartable.")
+    proposal = dict(item["proposal"])
+    proposal["reply_draft"] = ("Hola, gracias por su mensaje. Lo revisamos "
+                               "y le respondemos por este canal.")
+    proposal["next_step"] = "Recuperado a mano: clasificar y triar."
+    conn.execute("UPDATE inbox_items SET status='para_firmar', "
+                 "proposal_json=? WHERE firm_id=? AND id=?",
+                 (json.dumps(proposal, ensure_ascii=False),
+                  user["firm_id"], item_id))
+    store.audit(conn, user["firm_id"], user["id"], "inbox_restore",
+                "inbox_item", item_id, "")
+    return get_item(conn, user["firm_id"], item_id)
+
+
+
 SIMULATED = [
     {"channel": "email", "external_id": "sim-despido-1",
      "sender_name": "Lucía Ficticia", "sender_email": "lucia@ejemplo.invalid",

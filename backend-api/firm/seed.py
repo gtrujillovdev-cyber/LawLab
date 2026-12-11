@@ -2,7 +2,7 @@
 
 Crea el despacho demo con un usuario por rol y expedientes ficticios en
 varios estados procesales. La contraseña demo es solo para local y está
-documentada en docs/ALFA.md / docs/SESIONES.md; nunca usar con datos
+documentada en README.md / docs/SESIONES.md; nunca usar con datos
 reales. Ejecutar: python -m firm.seed  (desde backend-api/)
 """
 import os

@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import (APIRouter, Depends, File, Form, Header, HTTPException,
-                     Query, Response, UploadFile)
+                     Query, Request, Response, UploadFile)
 from pydantic import BaseModel, Field
 
 from services.calculator import calculate_spanish_severance
@@ -1352,8 +1352,8 @@ def _ingest(payload: InboxImportRequest, user: dict):
     _require(user, WRITE_ROLES + ("administracion",))
     if len(payload.body.strip()) < 5:
         raise HTTPException(422, "Mensaje vacío.")
-    if payload.channel not in ("email", "portal", "webhook", "import"):
-        raise HTTPException(422, "Canal: email, portal, webhook o import.")
+    if payload.channel not in ("email", "portal", "webhook", "import", "whatsapp"):
+        raise HTTPException(422, "Canal no válido.")
     conn = store.connect()
     try:
         item, duplicate = _inbox.ingest(conn, user, payload.model_dump(),
@@ -1435,6 +1435,138 @@ def inbox_decision(item_id: str, payload: InboxDecision,
             raise HTTPException(404, "Mensaje no encontrado.")
         conn.commit()
         return item
+    finally:
+        conn.close()
+
+
+# --- Vías de entrada: pegado, correo y WhatsApp oficial -------------------
+from . import channels as _channels
+
+
+class PasteRequest(BaseModel):
+    text: str
+    channel: str = "whatsapp"
+    sender_name: str = ""
+
+
+class EmailImportRequest(BaseModel):
+    raw: str
+
+
+@router.post("/inbox/paste", status_code=201)
+def inbox_paste(payload: PasteRequest, user: dict = Depends(current_user)):
+    parsed = _channels.parse_paste(payload.text, payload.channel,
+                                   payload.sender_name)
+    return _ingest(InboxImportRequest(**parsed), user)
+
+
+@router.post("/inbox/email/import", status_code=201)
+def inbox_email_import(payload: EmailImportRequest,
+                       user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    parsed = _channels.parse_eml(payload.raw)
+    if len(parsed["body"].strip()) < 5:
+        raise HTTPException(422, "Correo vacío.")
+    is_query, reasons = _channels.classify_email(
+        parsed.get("sender_email", ""), parsed.get("subject", ""),
+        parsed["body"])
+    if not is_query:
+        conn = store.connect()
+        try:
+            item, duplicate = _inbox.ingest_noise(conn, user, parsed, reasons)
+            conn.commit()
+            return {**item, "duplicate": duplicate,
+                    "classification": {"is_client_query": False,
+                                       "reasons": reasons}}
+        finally:
+            conn.close()
+    item = _ingest(InboxImportRequest(**parsed), user)
+    return {**item, "classification": {"is_client_query": True,
+                                       "reasons": reasons}}
+
+
+@router.get("/inbox/email/config")
+def inbox_email_config(user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    return _channels.email_config_status()
+
+
+@router.post("/inbox/{item_id}/restore")
+def inbox_restore(item_id: str, user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    conn = store.connect()
+    try:
+        try:
+            item = _inbox.restore_noise(conn, user, item_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not item:
+            raise HTTPException(404, "Mensaje no encontrado.")
+        conn.commit()
+        return item
+    finally:
+        conn.close()
+
+
+@router.get("/webhooks/whatsapp")
+def whatsapp_webhook_verify(
+        hub_mode: str = Query("", alias="hub.mode"),
+        hub_token: str = Query("", alias="hub.verify_token"),
+        hub_challenge: str = Query("", alias="hub.challenge")):
+    challenge = _channels.whatsapp_verify(hub_mode, hub_token, hub_challenge)
+    if challenge is None:
+        raise HTTPException(403, "Verificación rechazada.")
+    return Response(challenge, media_type="text/plain")
+
+
+@router.post("/webhooks/whatsapp")
+async def whatsapp_webhook(request: Request):
+    import json as _json
+    import os as _os
+    raw = await request.body()
+    if not _channels.whatsapp_signature_ok(
+            raw, request.headers.get("x-hub-signature-256", "")):
+        raise HTTPException(403, "Firma no válida.")
+    try:
+        payload = _json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(422, "JSON no válido.")
+    slug = _os.getenv("LAWLAB_WHATSAPP_FIRM_SLUG", "demo")
+    conn = store.connect()
+    try:
+        firm = store.get_firm_by_slug(conn, slug)
+        if not firm:
+            raise HTTPException(404, "Despacho no configurado.")
+        actor = store._one(conn.execute(
+            "SELECT * FROM users WHERE firm_id=? AND role='abogado' "
+            "ORDER BY created_at LIMIT 1", (firm["id"],)))
+        if not actor:
+            raise HTTPException(404, "Sin abogado en el despacho.")
+        from . import whatsapp as _wa_hook
+        items = []
+        for parsed in _channels.parse_whatsapp_payload(payload):
+            conv, created = _wa_hook.start_or_update(conn, dict(actor), {
+                "wa_id": parsed.get("wa_id", ""),
+                "display_name": parsed.get("sender_name", ""),
+                "body": parsed["body"],
+                "external_id": parsed.get("external_id", ""),
+                "received_at": parsed.get("received_at"),
+                "opt_in": True}, citations_fn=_triage_citations)
+            if parsed.get("kind") in ("document", "image", "audio",
+                                      "video"):
+                media = parsed.get("media") or {}
+                conv = _wa_hook.receive_attachment(conn, dict(actor),
+                                                   conv["id"], {
+                    "filename": media.get("filename") or "adjunto-whatsapp",
+                    "content_type": media.get("content_type") or "",
+                    "text": media.get("caption") or "",
+                    "external_id": parsed.get("external_id", "")})
+            items.append({"id": conv["id"], "created": created,
+                          "state": conv["state"],
+                          "matter_id": conv.get("matter_id")})
+        conn.commit()
+        return {"received": len(items), "items": items,
+                "sent_external": False}
     finally:
         conn.close()
 
@@ -1543,3 +1675,184 @@ def export_draft(draft_id: str, format: str = "md",
                     media_type="application/pdf",
                     headers={"Content-Disposition":
                              f"attachment; filename={filename}"})
+
+
+# --- WhatsApp oficial: conversación, checklist y simulador ----------------
+from . import whatsapp as _wa
+
+
+class WhatsAppSimulateRequest(BaseModel):
+    wa_id: str = "34600000001"
+    display_name: str = "Cliente Ficticio WhatsApp"
+    body: str
+    opt_in: bool = True
+    company: str = ""
+    event_date: Optional[str] = None
+    received_at: Optional[str] = None
+
+
+class WhatsAppAttachmentRequest(BaseModel):
+    filename: str = "carta-despido.pdf"
+    content_type: str = "application/pdf"
+    text: str = ""
+    checklist_title: str = ""
+
+
+class WhatsAppConfirmRequest(BaseModel):
+    fields: dict = Field(default_factory=dict)
+
+
+class WhatsAppReplyDecision(BaseModel):
+    decision: str  # aprobar | editar | rechazar
+    edited_body: str = ""
+
+
+def _wa_conn(user):
+    _require(user, WRITE_ROLES + ("administracion",))
+    return store.connect()
+
+
+@router.get("/whatsapp/config")
+def whatsapp_config(user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    return {**_wa.sender_config(), "templates": _wa.TEMPLATES,
+            "states": _wa.STATE_LABELS, "opt_in_text": _wa.OPT_IN_TEXT,
+            "automation": {"default": "asistido",
+                           "automatable": list(_wa.AUTOMATABLE),
+                           "never": ["consejo jurídico", "escritos",
+                                     "plazos confirmados"]}}
+
+
+@router.get("/whatsapp/conversations")
+def whatsapp_conversations(state: Optional[str] = None,
+                           user: dict = Depends(current_user)):
+    conn = _wa_conn(user)
+    try:
+        return _wa.list_conversations(conn, user["firm_id"], state)
+    finally:
+        conn.close()
+
+
+@router.post("/whatsapp/simulate", status_code=201)
+def whatsapp_simulate(payload: WhatsAppSimulateRequest,
+                      user: dict = Depends(current_user)):
+    conn = _wa_conn(user)
+    try:
+        try:
+            conv, created = _wa.start_or_update(
+                conn, user, payload.model_dump(),
+                citations_fn=_triage_citations)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        conn.commit()
+        return {**conv, "created": created, "sent_external": False}
+    finally:
+        conn.close()
+
+
+@router.get("/whatsapp/conversations/{conv_id}")
+def whatsapp_conversation(conv_id: str,
+                          user: dict = Depends(current_user)):
+    conn = _wa_conn(user)
+    try:
+        conv = _wa.get_conversation(conn, user["firm_id"], conv_id)
+        if not conv:
+            raise HTTPException(404, "Conversación no encontrada.")
+        return conv
+    finally:
+        conn.close()
+
+
+@router.post("/whatsapp/conversations/{conv_id}/attachment", status_code=201)
+def whatsapp_attachment(conv_id: str, payload: WhatsAppAttachmentRequest,
+                        user: dict = Depends(current_user)):
+    conn = _wa_conn(user)
+    try:
+        try:
+            conv = _wa.receive_attachment(conn, user, conv_id,
+                                          payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not conv:
+            raise HTTPException(404, "Conversación no encontrada.")
+        conn.commit()
+        return conv
+    finally:
+        conn.close()
+
+
+@router.post("/whatsapp/conversations/{conv_id}/checklist/{item_id}/confirm")
+def whatsapp_confirm(conv_id: str, item_id: str,
+                     payload: WhatsAppConfirmRequest,
+                     user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)
+    conn = store.connect()
+    try:
+        try:
+            conv = _wa.confirm_checklist_data(conn, user, conv_id, item_id,
+                                              payload.fields)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not conv:
+            raise HTTPException(404, "Conversación no encontrada.")
+        conn.commit()
+        return conv
+    finally:
+        conn.close()
+
+
+@router.post("/whatsapp/conversations/{conv_id}/reminder")
+def whatsapp_reminder(conv_id: str, user: dict = Depends(current_user)):
+    conn = _wa_conn(user)
+    try:
+        try:
+            conv = _wa.propose_reminder(conn, user, conv_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not conv:
+            raise HTTPException(404, "Conversación no encontrada.")
+        conn.commit()
+        return conv
+    finally:
+        conn.close()
+
+
+@router.post("/whatsapp/conversations/{conv_id}/replies/{message_id}/decision")
+def whatsapp_reply_decision(conv_id: str, message_id: str,
+                            payload: WhatsAppReplyDecision,
+                            user: dict = Depends(current_user)):
+    if payload.decision == "aprobar":
+        _require(user, ("abogado",))
+    else:
+        _require(user, WRITE_ROLES)
+    conn = store.connect()
+    try:
+        try:
+            conv = _wa.decide_reply(conn, user, conv_id, message_id,
+                                    payload.decision, payload.edited_body)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not conv:
+            raise HTTPException(404, "Conversación no encontrada.")
+        conn.commit()
+        return conv
+    finally:
+        conn.close()
+
+
+@router.post("/whatsapp/conversations/{conv_id}/replies/{message_id}/send")
+def whatsapp_send_simulated(conv_id: str, message_id: str,
+                            user: dict = Depends(current_user)):
+    _require(user, ("abogado",))
+    conn = store.connect()
+    try:
+        try:
+            result = _wa.send_approved(conn, user, conv_id, message_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not result:
+            raise HTTPException(404, "Conversación no encontrada.")
+        conn.commit()
+        return result
+    finally:
+        conn.close()
