@@ -243,3 +243,44 @@
   ficticio despido en baja por Tailscale (cliente sin análisis; abogado con
   banderas baja_it+salarios_impagados, plazo potencial y citas ET 54/59,
   LRJS 65 y manual págs. 6/7/10/14). Guion demo con triaje como paso 1.
+
+## 11 dic 2026 — Refactorización: fuera la alfa v1
+- Evidencia: frontend solo llama `/api/v2`; arquitectura v2 ya mandaba tirar
+  chat/drafting sueltos y RAG sin versionar. La v1 seguía montada sin
+  autenticación (riesgo si se exponía por Tailscale).
+- Eliminado (25 archivos, ~2.193 líneas): `api/v1/routers/*` (7),
+  `services/{agents_service,case_store,llm_service,ollama_client,rag_service}`,
+  `models/*`, `core/config.py`, `ingest.py`, `sync_legislation.py`,
+  `requirements-rag.txt`, `docker-compose.yml` (Chroma), `docs/ALFA.md`,
+  tests alfa/cases/pipeline (7) y re-export de calculadora en rag_service.
+  `main.py` sin v1 ni prewarm RAG; requirements sin requests/httpx (httpx
+  sigue en requirements-dev); `.gitignore` sin bloques Chroma/Swift;
+  `scripts/alfa.sh` renombrado a `scripts/arrancar.sh`; README al día.
+- Conservado a propósito: `services/calculator.py` y `confirmation.py`
+  (los usa firm/), `templates.py`, `case_extraction.py`, `pdf_text.py`
+  (arquitectura: plantillas/extracción para borradores fase 3).
+- Tests: 54 → 47 en verde (los 7 retirados probaban solo la alfa), build
+  web correcto, smoke: /health 200, /api/v1/* 404, /api/v2 sin auth 401.
+- Gemini CLI y Claude CLI en el m4 no respondieron (colgados >2 min, sin
+  editar); análisis hecho por Muse con grep de referencias. Sin commit/push.
+
+## 11 dic 2026 — Vías de entrada (pegado, correo, WhatsApp oficial)
+- Pegado/reenvío con dedupe por hash y UI móvil; correo .eml clasificado
+  consulta vs ruido con motivos (descartable revisable); webhook WhatsApp
+  Meta con verificación y firma, sin credenciales reales. Nada se envía solo.
+- Estudio y pasos de alta en docs/VIAS-ENTRADA.md. Sin push.
+
+## 11 dic 2026 — Rediseño UI sobrio (rechazo de Gabriel)
+- Entrada abogado = «Para firmar»: cola por urgencia/plazo, una tarjeta por caso, acción única.
+- Ficha de una columna: qué pasó, propuesta, respuesta cliente, escritos, documentos que faltan, citas desplegables; Aprobar/Editar/Rechazar.
+- Sistema visual tinta/marfil, serif titulares, sin emojis/gradientes/semáforos ruidosos; resto en navegación secundaria «Más». Portal cliente mínimo.
+- Verificado: build OK, 55/55 tests, capturas móvil/escritorio sin scroll horizontal, Tailscale 200. Sin commit (árbol con refactorización pendiente mezclada) ni push.
+
+## 11 dic 2026 — WhatsApp oficial: conversación y autocompletado
+- Simulación completa sin número/credenciales ni envíos: estados, ventana
+  24 h/plantillas, opt-in/baja, checklist por materia documento a
+  documento, adjuntos con hash/versionado, datos propuestos con
+  confirmación humana, recordatorios con límite y respuestas en borrador
+  aprobables. Adaptador Meta desactivado sin configuración.
+- Webhook crea conversación+triaje+checklist; simulador en «Para firmar».
+  Alta Bores, costes, RGPD y pitch en docs/WHATSAPP-API.md. Sin push.
