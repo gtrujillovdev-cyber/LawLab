@@ -3,6 +3,7 @@ export type Role = 'abogado' | 'equipo' | 'administracion' | 'cliente';
 export interface User {
   id: string; firm_id: string; firm_name: string; firm_slug: string;
   email: string; name: string; role: Role; party_id: string | null;
+  is_platform_admin?: number;
 }
 
 export interface Party {
@@ -171,4 +172,17 @@ export interface InboxItem {
   matter_id: string; reference: string; title: string; status: string;
   client_name: string | null; unread_count: number;
   last_message: { body: string; created_at: string; sender_role: string } | null;
+}
+
+export interface FirmReport {
+  total_matters: number; by_status: Record<string, number>;
+  by_responsible: Record<string, number>;
+  deadlines_overdue: { reference: string; demanda_deadline: string }[];
+  deadlines_upcoming_14d: { reference: string; demanda_deadline: string }[];
+  tasks_pending: number; tasks_overdue: number; reviews_pending: number;
+  document_requests_pending: number;
+  cycle_days_avg: Record<string, number | null>; cycle_note: string;
+  audit_last_30d: Record<string, number>;
+  fees: { entries: number; minutes_total: number;
+          amount_cents_by_status: Record<string, number> };
 }

@@ -196,3 +196,27 @@
 - Comunicaciones por expediente cliente↔despacho, leído/no leído por usuario, bandeja e indicadores en dashboard/nav, plantillas de petición de documentos y acuse, notificaciones solo internas (sin email/WhatsApp), todo auditado y aislado por tenant/rol con tests negativos (otro cliente y otro despacho: 404).
 - Frontend: «Mi portal» móvil para cliente, vista Mensajes, pestaña Comunicaciones en expediente y contador de no leídos. Seed demo ficticio con petición de nóminas.
 - Verificación: 48 tests en verde (2 nuevos), build correcto, smoke HTTP real en BD temporal (cliente sube PDF, cumple solicitud, mensaje, equipo lo lee y responde con acuse) con limpieza; backend reiniciado y web Tailscale 200. Pendientes: Postgres/almacenamiento de objetos, descarga de archivos, avisos externos y validación de Rafael.
+
+## 11 dic 2026 — Fase 5: escala, informes y segundo despacho
+- Segundo despacho demo completo (demo2: 4 roles, 2 expedientes, honorarios/
+  tiempo, conocimiento interno ficticio aislado) y alta de despacho por
+  administración de plataforma (`POST /api/v2/platform/firms`, flag
+  `is_platform_admin`; demo `plataforma@demo.lawlab`). Aislamiento probado:
+  expedientes, mensajes, informes y conocimiento de otro tenant no se ven.
+- Informes del despacho (`GET /api/v2/reports` + export CSV/JSON auditado):
+  carga por estado/responsable, plazos vencidos/próximos 14 días, tareas y
+  revisión pendientes, documentos pedidos, tiempos entrada→demanda/cierre
+  (aproximados, etiquetados), actividad 30 días y honorarios/tiempo.
+  Vista gráfica «Informes» con barras y semáforos. Facturación mínima:
+  registro honorarios/tiempo por expediente, sin pagos.
+- Escala honesta: índices por tenant, paginación validada (limit≤200) en
+  expedientes/partes/tareas/auditoría, límites en honorarios, `/health` y
+  `/ready`. Backup/restore local probado (`scripts/backup_lawlab.py`:
+  snapshot SQLite + uploads + knowledge en zip fuera del repo; restore a
+  directorio nuevo con integrity_check, nunca sobrescribe en sitio).
+- Ruta a producción multi-despacho real (pendiente): PostgreSQL con
+  migraciones y RLS o filtrado tenant probado, almacenamiento de objetos
+  S3-compatible, cola de trabajos, TLS/dominio, copias cifradas fuera del
+  Mac con restore probado periódicamente, alta de despachos con invitación
+  y verificación, límites de uso, observabilidad y validación de Rafael.
+  No se montó Postgres para no cargar el m4.

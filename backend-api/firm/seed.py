@@ -5,6 +5,8 @@ varios estados procesales. La contraseña demo es solo para local y está
 documentada en docs/ALFA.md / docs/SESIONES.md; nunca usar con datos
 reales. Ejecutar: python -m firm.seed  (desde backend-api/)
 """
+import os
+
 from . import store
 from .security import hash_password
 
@@ -23,7 +25,7 @@ def seed_demo(conn=None) -> dict:
     try:
         firm = store.get_firm_by_slug(conn, "demo")
         if firm:
-            seed_phase2(conn, firm); seed_phase4(conn, firm)
+            seed_phase2(conn, firm); seed_phase4(conn, firm); seed_phase5(conn, firm)
             return {"firm": firm, "created": False}
         firm = store.create_firm(conn, "demo", "Despacho Demo Laboral")
         fid = firm["id"]
@@ -78,7 +80,7 @@ def seed_demo(conn=None) -> dict:
         store.audit(conn, fid, users["abogado"]["id"], "seed", "firm", fid,
                     "Seed demo ficticio creado")
         conn.commit()
-        seed_phase2(conn, firm); seed_phase4(conn, firm)
+        seed_phase2(conn, firm); seed_phase4(conn, firm); seed_phase5(conn, firm)
         return {"firm": firm, "created": True}
     finally:
         if own:
@@ -193,9 +195,79 @@ def seed_phase4(conn, firm) -> dict:
     return {"created": True}
 
 
+DEMO2_USERS = [
+    ("abogado2@demo.lawlab", "Pablo Serra (demo 2)", "abogado"),
+    ("equipo2@demo.lawlab", "Nuria Vidal (demo 2)", "equipo"),
+    ("admin2@demo.lawlab", "Tomás Rey (demo 2)", "administracion"),
+    ("cliente2@demo.lawlab", "Elena Marín (demo 2)", "cliente"),
+]
+
+
+def seed_phase5(conn, firm) -> dict:
+    """Segundo despacho demo completo + admin de plataforma. Idempotente."""
+    fid = firm["id"]
+    if not store.get_user_by_email(conn, "plataforma@demo.lawlab"):
+        store.create_user(conn, fid, "plataforma@demo.lawlab",
+                          "Administración plataforma (demo)", "administracion",
+                          hash_password(DEMO_PASSWORD), is_platform_admin=1)
+    firm2 = store.get_firm_by_slug(conn, "demo2")
+    if not firm2:
+        firm2 = store.create_firm(conn, "demo2", "Despacho Demo Norte")
+        f2 = firm2["id"]
+        client = store.create_party(conn, f2, "cliente", "Elena Marín (ficticia)")
+        opposing = store.create_party(conn, f2, "contraria", "Transportes Alba S.L. (ficticia)")
+        users = {}
+        for email, name, role in DEMO2_USERS:
+            users[role] = store.create_user(
+                conn, f2, email, name, role, hash_password(DEMO_PASSWORD),
+                client["id"] if role == "cliente" else None)
+        for title, mtype, status in (
+                ("Despido — Elena Marín", "despido", "estudio"),
+                ("Cantidad — Elena Marín", "cantidad", "intake")):
+            matter = store.create_matter(
+                conn, f2, title, mtype, status, client_party_id=client["id"],
+                opposing_party_id=opposing["id"],
+                responsible_user_id=users["abogado"]["id"],
+                summary="Expediente ficticio del segundo despacho demo.",
+                team_user_ids=[users["equipo"]["id"]])
+            store.add_activity(conn, f2, matter["id"], users["equipo"]["id"],
+                               "intake", "Expediente creado (demo 2)")
+            store.create_document(conn, f2, matter["id"], users["equipo"]["id"],
+                                  "Documento inicial (demo 2)", "otro", "demo2.txt",
+                                  "Contenido ficticio del segundo despacho.")
+            store.create_fee_entry(conn, f2, matter["id"], users["abogado"]["id"],
+                                   "tiempo", "Estudio inicial (demo)", minutes=45)
+        store.ensure_seed_holidays(conn, f2)
+        store.audit(conn, f2, users["abogado"]["id"], "seed", "firm", f2,
+                    "Seed segundo despacho demo ficticio")
+    # Conocimiento interno ficticio y aislado del segundo despacho.
+    if os.environ.get("LAWLAB_FIRM_DB_PATH") and not os.environ.get(
+            "LAWLAB_KNOWLEDGE_DB_PATH"):
+        conn.commit()
+        return {"firm2": firm2}  # tests: no tocar la base de conocimiento real
+    try:
+        from . import assistant as _assistant
+        from . import knowledge as _knowledge
+        kconn = _knowledge.connect()
+        try:
+            if not _assistant.internal_status(kconn, firm2["id"]).get("documents"):
+                _assistant.ingest_internal(
+                    kconn, firm2["id"], "Criterio interno demo norte",
+                    "Criterio interno ficticio del Despacho Demo Norte: en el "
+                    "triaje de despido se pide siempre la carta, las nóminas "
+                    "y la vida laboral antes de la primera reunión. " * 3)
+        finally:
+            kconn.close()
+    except Exception:
+        pass  # la demo del despacho no depende de la base de conocimiento
+    conn.commit()
+    return {"firm2": firm2}
+
+
 if __name__ == "__main__":
     result = seed_demo()
     print("Seed demo:", "creado" if result["created"] else "ya existía",
           "-", result["firm"]["name"])
-    for email, name, role in DEMO_USERS:
+    for email, name, role in DEMO_USERS + DEMO2_USERS:
         print(f"  {role}: {email} / {DEMO_PASSWORD}")
+    print(f"  plataforma: plataforma@demo.lawlab / {DEMO_PASSWORD}")

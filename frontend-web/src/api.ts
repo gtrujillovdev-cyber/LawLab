@@ -1,4 +1,4 @@
-import type { AssistantAnswer, Dashboard, Deadline, Holiday, InboxItem, KnowledgeHit, KnowledgeStatus, Matter, Message, Party, Review, Task, User } from './types';
+import type { AssistantAnswer, FirmReport, Dashboard, Deadline, Holiday, InboxItem, KnowledgeHit, KnowledgeStatus, Matter, Message, Party, Review, Task, User } from './types';
 
 const TOKEN_KEY = 'lawlab-token';
 
@@ -111,6 +111,22 @@ export const api = {
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Error ${res.status}`);
     return res.json();
   },
+  reports: () => request<FirmReport>('/api/v2/reports'),
+  exportReport: async (format: 'csv' | 'json') => {
+    const token = getToken();
+    const res = await fetch(`/api/v2/reports/export?format=${format}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error(`Error ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = `lawlab-informe.${format}`; a.click();
+    URL.revokeObjectURL(url);
+  },
+  fees: (id: string) => request<unknown[]>(`/api/v2/matters/${id}/fees`),
+  createFee: (id: string, data: Record<string, unknown>) =>
+    request(`/api/v2/matters/${id}/fees`,
+      { method: 'POST', body: JSON.stringify(data) }),
   jurisprudenceSearch: (data: Record<string, unknown>) =>
     request<Record<string, unknown>>('/api/v2/jurisprudence/search', {
       method: 'POST', body: JSON.stringify(data),

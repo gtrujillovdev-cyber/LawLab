@@ -10,7 +10,8 @@ Todo acceso queda filtrado por firm_id: otro despacho no ve nada (404).
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import (APIRouter, Depends, File, Form, Header, HTTPException,
+                     Query, Response, UploadFile)
 from pydantic import BaseModel, Field
 
 from services.calculator import calculate_spanish_severance
@@ -97,7 +98,8 @@ class SeveranceRequest(BaseModel):
 
 def _public_user(user: dict) -> dict:
     return {k: user.get(k) for k in
-            ("id", "firm_id", "firm_name", "firm_slug", "email", "name", "role", "party_id")}
+            ("id", "firm_id", "firm_name", "firm_slug", "email", "name", "role", "party_id",
+             "is_platform_admin")}
 
 
 def current_user(authorization: Optional[str] = Header(default=None)) -> dict:
@@ -199,11 +201,13 @@ def users(user: dict = Depends(current_user)):
 
 
 @router.get("/parties")
-def parties(kind: Optional[str] = None, user: dict = Depends(current_user)):
+def parties(kind: Optional[str] = None,
+            limit: int = Query(200, ge=1, le=200), offset: int = Query(0, ge=0),
+            user: dict = Depends(current_user)):
     _require(user, ("abogado", "equipo", "administracion"))
     conn = store.connect()
     try:
-        return store.list_parties(conn, user["firm_id"], kind)
+        return store.list_parties(conn, user["firm_id"], kind, limit, offset)
     finally:
         conn.close()
 
@@ -226,11 +230,12 @@ def create_party(payload: PartyRequest, user: dict = Depends(current_user)):
 
 
 @router.get("/matters")
-def matters(user: dict = Depends(current_user)):
+def matters(limit: int = Query(200, ge=1, le=200), offset: int = Query(0, ge=0),
+            user: dict = Depends(current_user)):
     conn = store.connect()
     try:
         scope = user.get("party_id") if user["role"] == "cliente" else None
-        return store.list_matters(conn, user["firm_id"], scope)
+        return store.list_matters(conn, user["firm_id"], scope, limit, offset)
     finally:
         conn.close()
 
@@ -417,11 +422,12 @@ def severance_calculation(matter_id: str, payload: SeveranceRequest,
 
 
 @router.get("/audit")
-def audit_log(user: dict = Depends(current_user)):
+def audit_log(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+              user: dict = Depends(current_user)):
     _require(user, ("abogado", "administracion"))
     conn = store.connect()
     try:
-        return store.list_audit(conn, user["firm_id"])
+        return store.list_audit(conn, user["firm_id"], limit, offset)
     finally:
         conn.close()
 
@@ -516,13 +522,14 @@ def dismissal_deadline(matter_id: str, payload: DismissalDeadlineRequest,
 
 
 @router.get("/tasks")
-def tasks_list(mine: bool = False, user: dict = Depends(current_user)):
+def tasks_list(mine: bool = False, limit: int = Query(200, ge=1, le=200),
+               offset: int = Query(0, ge=0), user: dict = Depends(current_user)):
     conn = store.connect()
     try:
         return store.list_tasks(
             conn, user["firm_id"],
             assignee_user_id=user["id"] if mine else None,
-            client_party_id=_client_scope(user))
+            client_party_id=_client_scope(user))[offset:offset + limit]
     finally:
         conn.close()
 
@@ -979,5 +986,136 @@ async def upload_version(document_id: str, file: UploadFile = File(...),
                     "document", document_id, f"v{version['version']}")
         conn.commit()
         return version
+    finally:
+        conn.close()
+
+
+# --- Fase 5: informes, honorarios/tiempo, alta de despacho ----------------
+class FeeRequest(BaseModel):
+    kind: str = "honorarios"
+    concept: str
+    minutes: int = 0
+    amount_cents: int = 0
+    status: str = "pendiente"
+
+
+class FirmCreateRequest(BaseModel):
+    slug: str
+    name: str
+    admin_email: str
+    admin_name: str
+    admin_password: str
+
+
+@router.get("/reports")
+def reports(user: dict = Depends(current_user)):
+    _require(user, ("abogado", "equipo", "administracion"))
+    conn = store.connect()
+    try:
+        return store.firm_report(conn, user["firm_id"])
+    finally:
+        conn.close()
+
+
+@router.get("/reports/export")
+def reports_export(format: str = "json", user: dict = Depends(current_user)):
+    _require(user, ("abogado", "administracion"))
+    if format not in ("json", "csv"):
+        raise HTTPException(422, "Formato json o csv.")
+    conn = store.connect()
+    try:
+        report = store.firm_report(conn, user["firm_id"])
+        store.audit(conn, user["firm_id"], user["id"], "report_export", "firm",
+                    user["firm_id"], format)
+        conn.commit()
+    finally:
+        conn.close()
+    if format == "json":
+        import json as _json
+        return Response(_json.dumps(report, ensure_ascii=False, indent=2),
+                        media_type="application/json",
+                        headers={"Content-Disposition":
+                                 "attachment; filename=lawlab-informe.json"})
+    import csv as _csv
+    import io as _io
+    buf = _io.StringIO()
+    writer = _csv.writer(buf)
+    writer.writerow(["seccion", "clave", "valor"])
+    for section in ("by_status", "by_responsible", "cycle_days_avg",
+                    "audit_last_30d"):
+        for key, value in (report.get(section) or {}).items():
+            writer.writerow([section, key, value])
+    for key in ("total_matters", "tasks_pending", "tasks_overdue",
+                "reviews_pending", "document_requests_pending"):
+        writer.writerow(["resumen", key, report[key]])
+    for key, value in report["fees"]["amount_cents_by_status"].items():
+        writer.writerow(["honorarios_cents", key, value])
+    writer.writerow(["honorarios", "minutes_total", report["fees"]["minutes_total"]])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition":
+                             "attachment; filename=lawlab-informe.csv"})
+
+
+@router.get("/matters/{matter_id}/fees")
+def list_fees(matter_id: str, user: dict = Depends(current_user)):
+    _require(user, ("abogado", "equipo", "administracion"))
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        return store.list_fee_entries(conn, user["firm_id"], matter_id)
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/fees", status_code=201)
+def create_fee(matter_id: str, payload: FeeRequest,
+               user: dict = Depends(current_user)):
+    _require(user, ("abogado", "equipo", "administracion"))
+    if payload.kind not in store.FEE_KINDS or payload.status not in store.FEE_STATUSES:
+        raise HTTPException(422, "Tipo o estado de honorarios no válido.")
+    if not payload.concept.strip() or payload.minutes < 0 or payload.amount_cents < 0:
+        raise HTTPException(422, "Concepto obligatorio; importes no negativos.")
+    if payload.minutes > 100000 or payload.amount_cents > 100000000:
+        raise HTTPException(422, "Importe fuera de rango.")
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        entry = store.create_fee_entry(
+            conn, user["firm_id"], matter_id, user["id"], payload.kind,
+            payload.concept, payload.minutes, payload.amount_cents, payload.status)
+        store.audit(conn, user["firm_id"], user["id"], "create", "fee_entry",
+                    entry["id"], payload.kind)
+        conn.commit()
+        return entry
+    finally:
+        conn.close()
+
+
+@router.post("/platform/firms", status_code=201)
+def create_firm_platform(payload: FirmCreateRequest,
+                         user: dict = Depends(current_user)):
+    """Alta de despacho: solo administración de plataforma, tenant nuevo aislado."""
+    if not user.get("is_platform_admin"):
+        raise HTTPException(403, "Solo administración de plataforma.")
+    slug = payload.slug.strip().lower()
+    if not slug.replace("-", "").isalnum() or len(payload.admin_password) < 8:
+        raise HTTPException(422, "Slug alfanumérico y contraseña mín. 8 caracteres.")
+    from .security import hash_password
+    conn = store.connect()
+    try:
+        if store.get_firm_by_slug(conn, slug):
+            raise HTTPException(409, "Ese despacho ya existe.")
+        if store.get_user_by_email(conn, payload.admin_email):
+            raise HTTPException(409, "Ese correo ya tiene acceso.")
+        firm = store.create_firm(conn, slug, payload.name.strip())
+        admin = store.create_user(conn, firm["id"], payload.admin_email.strip(),
+                                  payload.admin_name.strip(), "abogado",
+                                  hash_password(payload.admin_password))
+        store.ensure_seed_holidays(conn, firm["id"])
+        store.audit(conn, firm["id"], admin["id"], "firm_created", "firm",
+                    firm["id"], "Alta por administración de plataforma")
+        conn.commit()
+        return {"firm": firm, "admin": {k: admin.get(k) for k in
+                ("id", "email", "name", "role")}}
     finally:
         conn.close()

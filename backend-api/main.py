@@ -13,7 +13,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 app = FastAPI(
     title="LawLab API - Asistente de Derecho Laboral Español",
     description="Backend de IA local especializado en redactar demandas, calcular plazos y analizar viabilidad legal.",
-    version="0.2.0-fase1"
+    version="0.5.0-fase5"
 )
 
 # CORS Configuration
@@ -52,6 +52,37 @@ async def lifespan(_app):
 
 
 app.router.lifespan_context = lifespan
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "lawlab"}
+
+
+@app.get("/ready")
+def ready():
+    """Listo solo si las bases locales responden (sin exponer rutas)."""
+    from fastapi.responses import JSONResponse
+    checks = {}
+    try:
+        from firm import store as _store
+        conn = _store.connect()
+        conn.execute("SELECT COUNT(*) FROM firms").fetchone()
+        conn.close()
+        checks["firm_db"] = True
+    except Exception:
+        checks["firm_db"] = False
+    try:
+        from firm import knowledge as _knowledge
+        conn = _knowledge.connect()
+        conn.execute("SELECT COUNT(*) FROM knowledge_articles").fetchone()
+        conn.close()
+        checks["knowledge_db"] = True
+    except Exception:
+        checks["knowledge_db"] = False
+    ok = all(checks.values())
+    return JSONResponse({"ready": ok, "checks": checks},
+                        status_code=200 if ok else 503)
 
 if __name__ == "__main__":
     import uvicorn

@@ -8,9 +8,10 @@ import MatterDetail from './components/MatterDetail';
 import { AssistantPanel, LegislationSearch } from './components/Assistant';
 import { DeadlineCalendar } from './components/Deadlines';
 import { ClientPortal, Inbox } from './components/Communications';
+import Reports from './components/Reports';
 import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal';
+type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -77,7 +78,7 @@ export default function App() {
       </header>
 
       <nav className="main-nav">
-        {([['portal', '🏠 Mi portal'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación']] as const)
+        {([['portal', '🏠 Mi portal'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación'], ['informes', '📊 Informes']] as const)
           .filter(([v]) => user.role === 'cliente'
             ? (v === 'portal' || v === 'mensajes')
             : v !== 'portal')
@@ -151,13 +152,16 @@ export default function App() {
             {(user.role === 'abogado' || user.role === 'equipo') && <AssistantPanel />}
           </div>
         )}
+        {view === 'informes' && user.role !== 'cliente' && (
+          <><h1>Informe del despacho</h1><Reports /></>
+        )}
         {view === 'expediente' && openId && (
           <MatterDetail id={openId} user={user}
             onBack={() => setView('tablero')} onChanged={refresh} />
         )}
       </main>
       <footer className="muted small">
-        LawLab fase 4 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
+        LawLab fase 5 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
       </footer>
     </div>
   );

@@ -139,3 +139,8 @@ footer { margin-top: 28px; text-align: center; }
 .bubble { border:1px solid #e2e8f0; border-radius:16px; padding:12px 14px; background:#f8fafc; max-width:92%; }
 .bubble.mine { justify-self:end; background:#dbeafe; border-color:#93c5fd; }
 .bubble p { margin:6px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.row-between { display: flex; justify-content: space-between; gap: 10px; }
+.bar-track { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+.bar-fill { height: 100%; background: #2563eb; border-radius: 999px; min-width: 2px; }

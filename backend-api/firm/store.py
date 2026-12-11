@@ -159,6 +159,22 @@ CREATE TABLE IF NOT EXISTS document_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_matter ON messages(firm_id, matter_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_doc_requests ON document_requests(firm_id, matter_id, status);
+CREATE TABLE IF NOT EXISTS fee_entries (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL, matter_id TEXT NOT NULL REFERENCES matters(id),
+    user_id TEXT, kind TEXT NOT NULL DEFAULT 'honorarios'
+        CHECK (kind IN ('honorarios','tiempo')),
+    concept TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0,
+    amount_cents INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pendiente'
+        CHECK (status IN ('pendiente','facturado','cobrado')),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_parties_firm ON parties(firm_id, kind, name);
+CREATE INDEX IF NOT EXISTS idx_users_firm ON users(firm_id, role);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_documents_matter ON matter_documents(firm_id, matter_id);
+CREATE INDEX IF NOT EXISTS idx_versions_doc ON document_versions(document_id, version);
+CREATE INDEX IF NOT EXISTS idx_fees_firm ON fee_entries(firm_id, matter_id, status);
 """
 
 
@@ -177,6 +193,8 @@ def connect() -> sqlite3.Connection:
          "ALTER TABLE document_versions ADD COLUMN storage_path TEXT DEFAULT ''"),
         ("document_versions", "content_type",
          "ALTER TABLE document_versions ADD COLUMN content_type TEXT DEFAULT ''"),
+        ("users", "is_platform_admin",
+         "ALTER TABLE users ADD COLUMN is_platform_admin INTEGER NOT NULL DEFAULT 0"),
     ):
         cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if col not in cols:
@@ -218,14 +236,15 @@ def get_firm_by_slug(conn, slug: str) -> Optional[dict]:
     return _one(conn.execute("SELECT * FROM firms WHERE slug=?", (slug,)))
 
 
-def create_user(conn, firm_id, email, name, role, password_hash, party_id=None) -> dict:
+def create_user(conn, firm_id, email, name, role, password_hash, party_id=None, is_platform_admin=0) -> dict:
     user = {
         "id": _id(), "firm_id": firm_id, "email": email.lower(), "name": name,
         "role": role, "party_id": party_id, "created_at": _now(),
+        "is_platform_admin": int(is_platform_admin),
     }
     conn.execute(
-        "INSERT INTO users (id,firm_id,email,name,role,password_hash,party_id,created_at)"
-        " VALUES (:id,:firm_id,:email,:name,:role,:ph,:party_id,:created_at)",
+        "INSERT INTO users (id,firm_id,email,name,role,password_hash,party_id,created_at,is_platform_admin)"
+        " VALUES (:id,:firm_id,:email,:name,:role,:ph,:party_id,:created_at,:is_platform_admin)",
         {**user, "ph": password_hash},
     )
     return user
@@ -241,7 +260,7 @@ def get_user_by_email(conn, email: str) -> Optional[dict]:
 
 def get_user(conn, user_id: str) -> Optional[dict]:
     return _one(conn.execute(
-        "SELECT u.id,u.firm_id,u.email,u.name,u.role,u.party_id,u.active,"
+        "SELECT u.id,u.firm_id,u.email,u.name,u.role,u.party_id,u.active,u.is_platform_admin,"
         " f.name AS firm_name, f.slug AS firm_slug FROM users u"
         " JOIN firms f ON f.id=u.firm_id WHERE u.id=?", (user_id,),
     ))
@@ -284,14 +303,14 @@ def create_party(conn, firm_id, kind, name, email="", phone="", notes="") -> dic
     return party
 
 
-def list_parties(conn, firm_id: str, kind: Optional[str] = None) -> list:
+def list_parties(conn, firm_id: str, kind: Optional[str] = None, limit: int = 200, offset: int = 0) -> list:
     sql = ("SELECT p.*, (SELECT COUNT(*) FROM matters m WHERE m.client_party_id=p.id"
            " OR m.opposing_party_id=p.id) AS matter_count FROM parties p WHERE p.firm_id=?")
     args = [firm_id]
     if kind:
         sql += " AND p.kind=?"
         args.append(kind)
-    return _rows(conn.execute(sql + " ORDER BY p.kind,p.name", args))
+    return _rows(conn.execute(sql + " ORDER BY p.kind,p.name LIMIT ? OFFSET ?", args + [limit, offset]))
 
 
 def get_party(conn, firm_id: str, party_id: str) -> Optional[dict]:
@@ -343,13 +362,13 @@ def create_matter(conn, firm_id, title, matter_type="despido", status="intake",
     return get_matter(conn, firm_id, matter["id"])
 
 
-def list_matters(conn, firm_id: str, client_party_id: Optional[str] = None) -> list:
+def list_matters(conn, firm_id: str, client_party_id: Optional[str] = None, limit: int = 200, offset: int = 0) -> list:
     sql = _MATTER_SELECT + " WHERE m.firm_id=?"
     args = [firm_id]
     if client_party_id:
         sql += " AND m.client_party_id=?"
         args.append(client_party_id)
-    matters = _rows(conn.execute(sql + " ORDER BY m.updated_at DESC", args))
+    matters = _rows(conn.execute(sql + " ORDER BY m.updated_at DESC LIMIT ? OFFSET ?", args + [limit, offset]))
     return [_matter_dict(conn, m) for m in matters]
 
 
@@ -491,11 +510,11 @@ def list_calculations(conn, matter_id: str) -> list:
     return calcs
 
 
-def list_audit(conn, firm_id: str, limit: int = 50) -> list:
+def list_audit(conn, firm_id: str, limit: int = 50, offset: int = 0) -> list:
     return _rows(conn.execute(
         "SELECT a.*, u.name AS user_name FROM audit_log a"
         " LEFT JOIN users u ON u.id=a.user_id WHERE a.firm_id=?"
-        " ORDER BY a.created_at DESC LIMIT ?", (firm_id, limit)))
+        " ORDER BY a.created_at DESC LIMIT ? OFFSET ?", (firm_id, limit, offset)))
 
 
 def dashboard(conn, firm_id: str, client_party_id: Optional[str] = None,
@@ -890,3 +909,98 @@ def fulfill_document_request(conn, firm_id, matter_id, request_id, document_id) 
         "fulfilled_at=? WHERE firm_id=? AND matter_id=? AND id=? AND status='pendiente'",
         (document_id, _now(), firm_id, matter_id, request_id))
     return cur.rowcount > 0
+
+
+# --- Fase 5: informes, honorarios/tiempo, escala --------------------------
+FEE_KINDS = ("honorarios", "tiempo")
+FEE_STATUSES = ("pendiente", "facturado", "cobrado")
+
+
+def create_fee_entry(conn, firm_id, matter_id, user_id, kind, concept,
+                     minutes=0, amount_cents=0, status="pendiente") -> dict:
+    entry = {"id": _id(), "firm_id": firm_id, "matter_id": matter_id,
+             "user_id": user_id, "kind": kind, "concept": concept.strip(),
+             "minutes": int(minutes), "amount_cents": int(amount_cents),
+             "status": status, "created_at": _now()}
+    conn.execute("INSERT INTO fee_entries VALUES (:id,:firm_id,:matter_id,:user_id,"
+                 ":kind,:concept,:minutes,:amount_cents,:status,:created_at)", entry)
+    return entry
+
+
+def list_fee_entries(conn, firm_id, matter_id=None) -> list:
+    sql = ("SELECT f.*, m.reference, u.name AS user_name FROM fee_entries f "
+           "JOIN matters m ON m.id=f.matter_id LEFT JOIN users u ON u.id=f.user_id "
+           "WHERE f.firm_id=?")
+    args = [firm_id]
+    if matter_id:
+        sql += " AND f.matter_id=?"; args.append(matter_id)
+    return _rows(conn.execute(sql + " ORDER BY f.created_at DESC", args))
+
+
+def _days_between(a: str, b: str):
+    try:
+        from datetime import datetime as _dt
+        return max(0, (_dt.fromisoformat(b) - _dt.fromisoformat(a)).days)
+    except Exception:
+        return None
+
+
+def firm_report(conn, firm_id: str) -> dict:
+    """Informe del despacho: solo datos de su tenant, agregados auditables."""
+    from datetime import date as _d, timedelta as _td
+    today = _d.today()
+    matters = list_matters(conn, firm_id, limit=1000)
+    by_status = {st: 0 for st in MATTER_STATUSES}
+    by_responsible = {}
+    cycle = {"demanda": [], "cerrado": []}
+    for m in matters:
+        by_status[m["status"]] = by_status.get(m["status"], 0) + 1
+        name = m.get("responsible_name") or "Sin responsable"
+        by_responsible[name] = by_responsible.get(name, 0) + 1
+        if m["status"] in cycle:
+            days = _days_between(m["created_at"], m["updated_at"])
+            if days is not None:
+                cycle[m["status"]].append(days)
+    deadlines = list_deadlines(conn, firm_id)
+    overdue, upcoming = [], []
+    for d in deadlines:
+        item = {k: d.get(k) for k in ("reference", "matter_title",
+                "demanda_deadline", "state", "semaphore")}
+        try:
+            limit = _d.fromisoformat(d["demanda_deadline"])
+        except Exception:
+            continue
+        if limit < today:
+            overdue.append(item)
+        elif limit <= today + _td(days=14):
+            upcoming.append(item)
+    tasks = list_tasks(conn, firm_id, only_pending=True)
+    fees = list_fee_entries(conn, firm_id)
+    return {
+        "firm_id": firm_id, "generated_at": _now(),
+        "total_matters": len(matters), "by_status": by_status,
+        "by_responsible": by_responsible,
+        "deadlines_overdue": overdue, "deadlines_upcoming_14d": upcoming,
+        "tasks_pending": len(tasks),
+        "tasks_overdue": sum(1 for t in tasks if t.get("due_date")
+                             and t["due_date"] < today.isoformat()),
+        "reviews_pending": len(list_reviews(conn, firm_id, only_pending=True)),
+        "document_requests_pending": conn.execute(
+            "SELECT COUNT(*) c FROM document_requests WHERE firm_id=? "
+            "AND status='pendiente'", (firm_id,)).fetchone()["c"],
+        "cycle_days_avg": {k: (round(sum(v) / len(v), 1) if v else None)
+                           for k, v in cycle.items()},
+        "cycle_note": "Aproximado: alta del expediente → última actualización "
+                      "en estado demanda/cerrado.",
+        "audit_last_30d": {r["action"]: r["c"] for r in conn.execute(
+            "SELECT action, COUNT(*) c FROM audit_log WHERE firm_id=? "
+            "AND created_at>=datetime('now','-30 days') GROUP BY action",
+            (firm_id,))},
+        "fees": {
+            "entries": len(fees),
+            "minutes_total": sum(f["minutes"] for f in fees),
+            "amount_cents_by_status": {
+                st: sum(f["amount_cents"] for f in fees if f["status"] == st)
+                for st in FEE_STATUSES},
+        },
+    }

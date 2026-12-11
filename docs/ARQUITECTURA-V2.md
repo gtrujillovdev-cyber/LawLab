@@ -139,8 +139,12 @@ los endpoints históricos de chat/drafting sueltos y el RAG sin versionar.
    solo con expedientes propios, subida binaria guiada con solicitudes de
    documentos, mensajes por expediente con leído/no leído, bandeja,
    plantillas y notificaciones internas; sin email/WhatsApp externo.
-5. **Escala**: segundo despacho (multi-tenant real), informes, facturación
-   y medición de tiempo ahorrado.
+5. **Escala** (hecha 11 dic 2026 en demo): segundo despacho completo con
+   aislamiento probado, alta por administración de plataforma, informes
+   con export CSV/JSON, honorarios/tiempo sin pagos, índices, paginación,
+   health/ready y backup/restore local probado. Producción multi-despacho
+   real pendiente: PostgreSQL, objetos S3, cola, TLS, copias cifradas
+   externas e invitaciones verificadas.
 
 Cada fase entra solo si la anterior la usa Rafael en casos reales.
 
