@@ -1,8 +1,6 @@
-# Núcleo ligero: expedientes, calculadora, pipeline y chat con Ollama.
+# Núcleo: FastAPI v2 (firm/) + calculadora/confirmación/extracción PDF.
 fastapi>=0.110
 uvicorn>=0.29
 pydantic>=2.6
-httpx>=0.27
-requests>=2.31
 python-multipart>=0.0.9
 pypdf>=4.0

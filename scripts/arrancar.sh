@@ -1,13 +1,12 @@
 #!/bin/bash
-# LawLab fase 1 (núcleo del despacho) — arranque local en un comando.
+# LawLab — arranque local en un comando (fases 1-5 + triaje).
 #
 # Levanta el backend FastAPI en 127.0.0.1:8000 y la web Vite en
-# 127.0.0.1:5173, y los apaga a los dos con Ctrl+C. Sin Docker: la alfa
-# no necesita ChromaDB para expedientes, calculadora y borrador; el RAG
-# de legislación es opcional y la web lo muestra como apagado si no está.
+# 127.0.0.1:5173, y los apaga a los dos con Ctrl+C. Sin Docker ni ChromaDB:
+# el conocimiento jurídico citado vive en firm/knowledge.py (SQLite).
 #
-# Solo local y sin autenticación: no exponer a la red ni usar con datos
-# reales de clientes todavía (ver docs/ALFA.md).
+# Solo local (o Tailscale): con autenticación y roles, pero sin datos
+# reales de clientes hasta la validación de Rafael (docs/PROJECT_STATE.md).
 set -euo pipefail
 
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,7 +50,7 @@ trap cleanup INT TERM EXIT
 
 echo "Backend:  http://127.0.0.1:8000  (API: /docs)"
 WEB_HOST="${LAWLAB_WEB_HOST:-127.0.0.1}"
-echo "Web alfa: http://$WEB_HOST:5173"
+echo "Web: http://$WEB_HOST:5173"
 echo "Ctrl+C apaga los dos."
 echo
 
