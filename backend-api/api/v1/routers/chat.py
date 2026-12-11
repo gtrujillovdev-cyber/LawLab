@@ -3,13 +3,14 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
 
-from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_community.chat_models import ChatOllama
+from services.ollama_client import HumanMessage, SystemMessage
+from services.ollama_client import ChatOllama
 
 from models.schemas import ChatRequest, ChatResponse
 from services.llm_service import check_ollama_status
 from services.rag_service import get_retrieved_context
-from core.config import OLLAMA_BASE_URL, OLLAMA_MODEL, SYSTEM_PROMPT, CHROMA_COLLECTION_LAW, CHROMA_COLLECTION_EVIDENCE
+from core.config import OLLAMA_BASE_URL, OLLAMA_MODEL, SYSTEM_PROMPT, CHROMA_COLLECTION_LAW
+from services import case_store
 
 logger = logging.getLogger("LawLabBackend")
 router = APIRouter()
@@ -33,10 +34,13 @@ async def chat(request: ChatRequest):
     
     # Run both RAG retrievals in parallel (they are independent I/O-bound operations)
     import asyncio
-    evidence_chunks, law_chunks = await asyncio.gather(
-        asyncio.to_thread(get_retrieved_context, request.message, CHROMA_COLLECTION_EVIDENCE, 2),
-        asyncio.to_thread(get_retrieved_context, request.message, CHROMA_COLLECTION_LAW, 3)
+    law_chunks = await asyncio.to_thread(
+        get_retrieved_context, request.message, CHROMA_COLLECTION_LAW, 3
     )
+    evidence_chunks = []
+    if request.case_id and case_store.get_case(request.case_id):
+        for doc in case_store.list_documents(request.case_id, include_text=True):
+            evidence_chunks.append({"id": doc["filename"], "text": doc["text"][:4000]})
     
     prompt_content = request.message
     context_str = ""

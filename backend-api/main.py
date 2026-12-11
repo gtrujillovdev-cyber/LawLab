@@ -1,8 +1,10 @@
 import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.v1.routers import chat, documents, system, analysis, drafting, pipeline
+from api.v1.routers import analysis, cases, chat, documents, drafting, pipeline, system
 
 # Setup Logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -16,7 +18,7 @@ app = FastAPI(
 # CORS Configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -29,15 +31,24 @@ app.include_router(documents.router, prefix="/api/v1", tags=["Documents"])
 app.include_router(analysis.router, prefix="/api/v1/analysis", tags=["Analysis"])
 app.include_router(drafting.router, prefix="/api/v1/drafting", tags=["Drafting"])
 app.include_router(pipeline.router, prefix="/api/v1/pipeline", tags=["Pipeline"])
+app.include_router(cases.router, prefix="/api/v1/cases", tags=["Cases"])
 
-# Pre-warm critical resources on startup to avoid cold-start latency on first request
-@app.on_event("startup")
-async def startup_prewarm():
-    import asyncio
-    from services.rag_service import get_embeddings
-    logging.info("Pre-warming embeddings model...")
-    await asyncio.to_thread(get_embeddings)
-    logging.info("Embeddings model loaded and cached.")
+@asynccontextmanager
+async def lifespan(_app):
+    # Pre-warm solo si las dependencias RAG están instaladas; el backend
+    # debe arrancar sin ellas (expedientes y calculadora no las necesitan).
+    try:
+        import asyncio
+        from services.rag_service import get_embeddings
+        logging.info("Pre-warming embeddings model...")
+        await asyncio.to_thread(get_embeddings)
+        logging.info("Embeddings model loaded and cached.")
+    except Exception as e:
+        logging.warning(f"Embeddings no disponibles, RAG desactivado: {e}")
+    yield
+
+
+app.router.lifespan_context = lifespan
 
 if __name__ == "__main__":
     import uvicorn

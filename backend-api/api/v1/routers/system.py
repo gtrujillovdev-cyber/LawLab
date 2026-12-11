@@ -5,10 +5,7 @@ import logging
 import re
 from fastapi import APIRouter, HTTPException, status, UploadFile, File
 
-from langchain_community.document_loaders import PyPDFLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_community.vectorstores import Chroma
-
+from services.pdf_text import extract_pdf_text
 from models.schemas import ServiceStatus
 from services.llm_service import check_ollama_status
 from services.rag_service import check_chromadb_status, get_embeddings, get_chroma_client
@@ -46,19 +43,18 @@ async def ingest_file(file: UploadFile = File(...)):
             shutil.copyfileobj(file.file, tmp_file)
             tmp_path = tmp_file.name
             
-        loader = PyPDFLoader(tmp_path)
-        pages = loader.load()
+        text_content = extract_pdf_text(tmp_path)
         os.remove(tmp_path)
         
         # Fragmentación Jerárquica: Intentar separar por Artículos usando Regex
         # Si no hay matches claros, fallback a chunking estándar
-        text_content = "\n".join([p.page_content for p in pages])
         
         # Regex básico para "Artículo X." o "Art. X."
         art_pattern = re.compile(r'\n(?=Art[íi]culo\s+\d+[\.\:])', re.IGNORECASE)
         art_splits = art_pattern.split(text_content)
         
         from langchain_core.documents import Document
+        from langchain_community.vectorstores import Chroma
         docs_to_index = []
         
         if len(art_splits) > 5: # Es probablemente un texto legal estructurado
@@ -67,10 +63,11 @@ async def ingest_file(file: UploadFile = File(...)):
                     docs_to_index.append(Document(page_content=chunk.strip(), metadata={"source": file.filename, "type": "law"}))
         else:
             # Fallback a chunking normal
-            splitter = RecursiveCharacterTextSplitter(chunk_size=1200, chunk_overlap=200)
-            docs_to_index = splitter.split_documents(pages)
-            for d in docs_to_index:
-                d.metadata["type"] = "law"
+            docs_to_index = [
+                Document(page_content=text_content[i:i + 1200],
+                         metadata={"source": file.filename, "type": "law"})
+                for i in range(0, len(text_content), 1000)
+            ]
                 
         if not docs_to_index:
             return {"status": "EMPTY"}

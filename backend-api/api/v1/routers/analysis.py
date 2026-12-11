@@ -6,9 +6,9 @@ import logging
 logger = logging.getLogger(__name__)
 
 from models.schemas import TimelineRequest, TimelineResponse, TimelineEvent
-from services.rag_service import get_retrieved_context
-from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_community.chat_models import ChatOllama
+from services import case_store
+from services.ollama_client import HumanMessage, SystemMessage
+from services.ollama_client import ChatOllama
 from core.config import OLLAMA_BASE_URL
 from core.config import OLLAMA_MODEL
 
@@ -17,7 +17,7 @@ router = APIRouter()
 @router.post("/timeline", response_model=TimelineResponse)
 async def generate_timeline(request: TimelineRequest):
     """
-    Analiza la carpeta del caso (colección case_evidence) y extrae de forma automática
+    Analiza los documentos del expediente (SQLite) y extrae de forma automática
     una cronología de eventos clave (fechas de contratos, notificaciones, despidos, etc.).
     """
     start_time = time.time()
@@ -26,7 +26,7 @@ async def generate_timeline(request: TimelineRequest):
     # 1. Recuperar toda la evidencia del caso (sin filtrar por query específica)
     # Para la cronología, queremos leer los documentos del caso. Como no tenemos un endpoint 
     # para listar todo, podemos hacer un query genérico buscando fechas o eventos.
-    case_context = get_retrieved_context("fechas hitos eventos contrato despido notificación", k=15, collection_name="case_evidence")
+    case_context = ([{"text": case_store.case_evidence_text(request.case_id)}] if request.case_id and case_store.get_case(request.case_id) else [])
     
     if not case_context:
         # Si no hay evidencia, devolvemos un timeline vacío

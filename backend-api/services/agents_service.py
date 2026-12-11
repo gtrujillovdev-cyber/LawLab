@@ -2,8 +2,8 @@ import asyncio
 import time
 import logging
 from typing import List, Dict
-from langchain_community.chat_models import ChatOllama
-from langchain_core.messages import SystemMessage, HumanMessage
+from services.ollama_client import ChatOllama
+from services.ollama_client import HumanMessage, SystemMessage
 
 from core.config import OLLAMA_BASE_URL, OLLAMA_MODEL
 

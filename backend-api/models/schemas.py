@@ -7,6 +7,7 @@ class ChatRequest(BaseModel):
     model: Optional[str] = Field(default=OLLAMA_MODEL, description="Modelo de Ollama a utilizar")
     stream: Optional[bool] = Field(default=False, description="Si es True, devuelve una respuesta en streaming (SSE)")
     use_moe: Optional[bool] = Field(default=False, description="Si es True, usa el Análisis Multi-Agente (Mixture of Experts)")
+    case_id: Optional[str] = Field(default=None, description="Expediente del que tomar la evidencia")
 
 class MessageDetail(BaseModel):
     role: str = Field(..., description="Rol del emisor: 'user' o 'assistant'")
@@ -36,7 +37,13 @@ class DocumentResponse(BaseModel):
     duration: float = Field(..., description="Tiempo transcurrido en segundos")
 
 class AutonomousDraftRequest(BaseModel):
+    case_id: Optional[str] = Field(default=None, description="Expediente con la evidencia")
     model: Optional[str] = Field(default=OLLAMA_MODEL, description="Modelo de Ollama a utilizar")
+    # Datos confirmados por una persona. Sin ellos no se calcula ninguna cifra:
+    # la extracción heurística de la evidencia solo propone valores.
+    confirmed_start_date: Optional[str] = Field(default=None, description="Fecha de inicio confirmada (YYYY-MM-DD)")
+    confirmed_end_date: Optional[str] = Field(default=None, description="Fecha de despido confirmada (YYYY-MM-DD)")
+    confirmed_salary: Optional[float] = Field(default=None, description="Salario bruto mensual confirmado")
 
 class AutonomousDraftResponse(BaseModel):
     analysis: str = Field(..., description="Análisis de viabilidad y plazos")
@@ -45,6 +52,7 @@ class AutonomousDraftResponse(BaseModel):
     duration: float = Field(..., description="Tiempo transcurrido en segundos")
 
 class TimelineRequest(BaseModel):
+    case_id: Optional[str] = Field(default=None, description="Expediente del que extraer la cronología")
     model: Optional[str] = Field(default=OLLAMA_MODEL, description="Modelo de Ollama a utilizar")
 
 class TimelineEvent(BaseModel):

@@ -36,3 +36,11 @@ LawLab-macOS/DerivedData/
 # Logs
 *.log
 backend-api/logs/
+
+# LawLab web / datos locales
+backend-api/data/
+backend-api/.venv/
+frontend-web/node_modules/
+frontend-web/dist/
+
+frontend-web/*.tsbuildinfo

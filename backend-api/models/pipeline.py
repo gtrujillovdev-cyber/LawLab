@@ -25,6 +25,26 @@ class CalculationsSummary(BaseModel):
     improcedente_final: float
     objetivo_final: float
 
+class ExtractionResponse(BaseModel):
+    """
+    Salida de la fase de extracción. NO contiene cálculos: los datos
+    propuestos deben ser confirmados por una persona antes de calcular.
+    """
+    extracted_data: ExtractedCaseData
+    requires_confirmation: bool = True
+    errors: List[str] = []
+    warnings: List[str] = []
+
+class ConfirmCaseRequest(BaseModel):
+    """Datos ya revisados y confirmados por el abogado o su equipo."""
+    start_date: date
+    end_date: date
+    salary: float = Field(..., gt=0, description="Salario bruto mensual confirmado")
+    dismissal_reason: Optional[str] = None
+    is_disciplinary: Optional[bool] = None
+    generate_draft: bool = True
+    case_id: Optional[str] = None
+
 class PipelineResponse(BaseModel):
     """
     Estructura JSON final que el backend devuelve a la App de Swift (macOS).

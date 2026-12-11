@@ -4,9 +4,9 @@ import logging
 logger = logging.getLogger(__name__)
 
 from models.schemas import GenerateDocumentRequest, DocumentResponse
-from services.rag_service import get_retrieved_context
-from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_community.chat_models import ChatOllama
+from services import case_store
+from services.ollama_client import HumanMessage, SystemMessage
+from services.ollama_client import ChatOllama
 from core.config import OLLAMA_BASE_URL
 from core.config import OLLAMA_MODEL
 
@@ -40,7 +40,8 @@ async def generate_draft(request: GenerateDocumentRequest):
     logger.info(f"Generando escrito tipo '{request.template_type}'...")
     
     # 1. Recuperar contexto del caso
-    case_context = get_retrieved_context("hechos relevantes despido motivos", k=10, collection_name="case_evidence")
+    _cid = request.variables.get("case_id")
+    case_context = ([{"text": case_store.case_evidence_text(_cid)}] if _cid and case_store.get_case(_cid) else [])
     if not case_context:
         case_context_str = "No se encontró evidencia adicional."
     else:
