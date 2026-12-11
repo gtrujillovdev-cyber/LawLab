@@ -59,3 +59,7 @@ herramientas y cuánto vale una hora suya: el precio sale de ahí.
 
 «No te vendo nada hoy. Pruébalo dos semanas conmigo al lado y me dices
 qué te sobra y qué te falta. Si te ahorra tiempo, hablamos de precio.»
+
+## Y además: escritos redactados para tu OK
+
+Tras el triaje, LawLab redacta papeleta, demanda por despido y reclamación de cantidad desde plantillas limpias, con [PENDIENTE] lo no confirmado, cálculos solo confirmados, fundamentos citados y prueba numerada. Rafa lee, edita y da OK; exporta PDF/DOCX. Nada se presenta solo. En la demo: abrir «✍️ Escritos» tras simular el mensaje de despido.

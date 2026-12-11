@@ -4,8 +4,9 @@ import { STATUSES, eur, statusColor, statusLabel, type Matter, type User } from 
 import { DeadlineCard, TaskList } from './Deadlines';
 import { AssistantPanel } from './Assistant';
 import { MessageThread } from './Communications';
+import Drafts from './Drafts';
 
-const TABS = ['Resumen', 'Comunicaciones', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos', 'Asistente'] as const;
+const TABS = ['Resumen', 'Comunicaciones', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos', 'Escritos', 'Asistente'] as const;
 
 export default function MatterDetail({ id, user, onBack, onChanged }: {
   id: string; user: User; onBack: () => void; onChanged: () => void;
@@ -49,7 +50,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
       {error && <p className="error">{error}</p>}
 
       <nav className="tabs">
-        {TABS.filter((t) => (t !== 'Asistente' || canWrite)
+        {TABS.filter((t) => ((t !== 'Asistente' && t !== 'Escritos') || canWrite)
           && (user.role !== 'cliente' || t === 'Comunicaciones' || t === 'Resumen')).map((t) => (
           <button key={t} className={tab === t ? 'tab active' : 'tab'}
             onClick={() => setTab(t)}>{t}</button>
@@ -180,6 +181,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
         </section>
       )}
 
+      {tab === 'Escritos' && canWrite && <Drafts user={user} matterId={id} />}
       {tab === 'Asistente' && canWrite && <AssistantPanel matterId={id} />}
 
       {tab === 'Cálculos' && (

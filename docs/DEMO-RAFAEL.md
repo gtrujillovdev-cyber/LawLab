@@ -94,3 +94,7 @@ despido confirmado por ti y un asistente que responde citando la ley, tu
 manual y jurisprudencia verificada. Todo con datos ficticios, sin tocar casos
 reales. ¿Te enseño la demo en 10 minutos el [día] a las [hora]? Me interesa
 sobre todo que me digas qué plazos, estados y documentos ajustarías tú.
+
+## Paso extra: escritos para dar OK
+
+Tras simular el mensaje de despido en la bandeja, abrir «✍️ Escritos»: papeleta, demanda y reclamación redactadas con [PENDIENTE], citas y prueba numerada. Editar una línea, dar OK y exportar PDF/DOCX. Nada se presenta solo.

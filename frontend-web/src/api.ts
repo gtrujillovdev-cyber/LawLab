@@ -125,6 +125,24 @@ export const api = {
   inboxDecision: (id: string, data: Record<string, unknown>) =>
     request<any>(`/api/v2/inbox/${id}/decision`,
       { method: 'POST', body: JSON.stringify(data) }),
+  drafts: () => request<any[]>('/api/v2/drafts'),
+  matterDrafts: (id: string) => request<any[]>(`/api/v2/matters/${id}/drafts`),
+  generateDrafts: (id: string) =>
+    request<any[]>(`/api/v2/matters/${id}/drafts/generate`, { method: 'POST' }),
+  decideDraft: (id: string, data: Record<string, unknown>) =>
+    request<any>(`/api/v2/drafts/${id}/decision`,
+      { method: 'POST', body: JSON.stringify(data) }),
+  exportDraft: async (id: string, format: 'md' | 'docx' | 'pdf') => {
+    const token = getToken();
+    const res = await fetch(`/api/v2/drafts/${id}/export?format=${format}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error(`Error ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = `escrito.${format}`; a.click();
+    URL.revokeObjectURL(url);
+  },
   reports: () => request<FirmReport>('/api/v2/reports'),
   exportReport: async (format: 'csv' | 'json') => {
     const token = getToken();

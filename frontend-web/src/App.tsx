@@ -11,9 +11,10 @@ import { ClientPortal, Inbox } from './components/Communications';
 import Reports from './components/Reports';
 import TriageView from './components/Triage';
 import InboxAssistant from './components/InboxAssistant';
+import Drafts from './components/Drafts';
 import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes' | 'triaje' | 'asistente';
+type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes' | 'triaje' | 'asistente' | 'escritos';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -80,7 +81,7 @@ export default function App() {
       </header>
 
       <nav className="main-nav">
-        {([['portal', '🏠 Mi portal'], ['asistente', '🤖 Asistente'], ['triaje', '🧭 Triaje'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación'], ['informes', '📊 Informes']] as const)
+        {([['portal', '🏠 Mi portal'], ['asistente', '🤖 Asistente'], ['escritos', '✍️ Escritos'], ['triaje', '🧭 Triaje'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación'], ['informes', '📊 Informes']] as const)
           .filter(([v]) => user.role === 'cliente'
             ? (v === 'portal' || v === 'mensajes' || v === 'triaje')
             : v !== 'portal')
@@ -100,6 +101,10 @@ export default function App() {
         {view === 'asistente' && user.role !== 'cliente' && (
           <><h1>Bandeja asistente</h1>
           <InboxAssistant user={user} onOpen={open} /></>
+        )}
+        {view === 'escritos' && user.role !== 'cliente' && (
+          <><h1>Escritos para dar OK</h1>
+          <Drafts user={user} onOpen={open} /></>
         )}
         {view === 'triaje' && (
           <><h1>Triaje de entrada</h1>

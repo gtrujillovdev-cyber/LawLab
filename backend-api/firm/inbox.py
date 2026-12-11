@@ -200,6 +200,8 @@ def ingest(conn, user, payload, citations_fn=None):
             store.create_document_request(conn, firm_id, matter["id"],
                                           user["id"], doc,
                                           "Pedida en el triaje de entrada")
+        from . import drafting as _drafting
+        _drafting.generate_for_matter(conn, user, matter["id"])
     elif matter:
         store.add_activity(conn, firm_id, matter["id"], user["id"], "mensaje",
                            f"Mensaje entrante ({INTENTS[intent]})",

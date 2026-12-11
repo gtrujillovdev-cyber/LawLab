@@ -1437,3 +1437,109 @@ def inbox_decision(item_id: str, payload: InboxDecision,
         return item
     finally:
         conn.close()
+
+
+# --- Redacción de primera instancia ---------------------------------------
+# Plantillas limpias, [PENDIENTE] sin confirmar, cola para leer y dar OK.
+
+from . import drafting as _drafting
+
+
+class DraftDecision(BaseModel):
+    decision: str  # aprobar | editar | rechazar
+    edited_body: str = ""
+
+
+@router.post("/matters/{matter_id}/drafts/generate", status_code=201)
+def generate_drafts(matter_id: str, user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        created = _drafting.generate_for_matter(conn, user, matter_id)
+        if created is None:
+            raise HTTPException(404, "Expediente no encontrado.")
+        conn.commit()
+        return created
+    finally:
+        conn.close()
+
+
+@router.get("/drafts")
+def drafts_queue(status: Optional[str] = None,
+                 user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    conn = store.connect()
+    try:
+        return _drafting.list_drafts(conn, user["firm_id"], status=status)
+    finally:
+        conn.close()
+
+
+@router.get("/matters/{matter_id}/drafts")
+def matter_drafts(matter_id: str, user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        return _drafting.list_drafts(conn, user["firm_id"], matter_id)
+    finally:
+        conn.close()
+
+
+@router.post("/drafts/{draft_id}/decision")
+def decide_draft(draft_id: str, payload: DraftDecision,
+                 user: dict = Depends(current_user)):
+    if payload.decision not in ("aprobar", "editar", "rechazar"):
+        raise HTTPException(422, "Decisión: aprobar, editar o rechazar.")
+    if payload.decision == "editar":
+        _require(user, WRITE_ROLES)
+    else:
+        _require(user, ("abogado",))
+    conn = store.connect()
+    try:
+        try:
+            draft = _drafting.decide(conn, user, draft_id, payload.decision,
+                                     payload.edited_body)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not draft:
+            raise HTTPException(404, "Escrito no encontrado.")
+        conn.commit()
+        return draft
+    finally:
+        conn.close()
+
+
+@router.get("/drafts/{draft_id}/export")
+def export_draft(draft_id: str, format: str = "md",
+                 user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    if format not in ("md", "docx", "pdf"):
+        raise HTTPException(422, "Formato md, docx o pdf.")
+    conn = store.connect()
+    try:
+        draft = _drafting.get_draft(conn, user["firm_id"], draft_id)
+        if not draft:
+            raise HTTPException(404, "Escrito no encontrado.")
+        store.audit(conn, user["firm_id"], user["id"], "draft_export",
+                    "draft", draft_id, format)
+        conn.commit()
+    finally:
+        conn.close()
+    filename = f"{draft['kind']}-{draft_id[:8]}.{format}"
+    if format == "md":
+        return Response(draft["body"], media_type="text/markdown",
+                        headers={"Content-Disposition":
+                                 f"attachment; filename={filename}"})
+    if format == "docx":
+        return Response(
+            _drafting.export_docx(draft["body"]),
+            media_type="application/vnd.openxmlformats-officedocument."
+                       "wordprocessingml.document",
+            headers={"Content-Disposition":
+                     f"attachment; filename={filename}"})
+    return Response(_drafting.export_pdf(draft["body"]),
+                    media_type="application/pdf",
+                    headers={"Content-Disposition":
+                             f"attachment; filename={filename}"})
