@@ -7,7 +7,7 @@ reales. Ejecutar: python -m firm.seed  (desde backend-api/)
 """
 import os
 
-from . import store
+from . import privacy, store
 from .security import hash_password
 
 DEMO_PASSWORD = "demo1234"
@@ -26,6 +26,7 @@ def seed_demo(conn=None) -> dict:
         firm = store.get_firm_by_slug(conn, "demo")
         if firm:
             seed_phase2(conn, firm); seed_phase4(conn, firm); seed_phase5(conn, firm)
+            _seed_privacy(conn, firm)
             return {"firm": firm, "created": False}
         firm = store.create_firm(conn, "demo", "Despacho Demo Laboral")
         fid = firm["id"]
@@ -81,6 +82,7 @@ def seed_demo(conn=None) -> dict:
                     "Seed demo ficticio creado")
         conn.commit()
         seed_phase2(conn, firm); seed_phase4(conn, firm); seed_phase5(conn, firm)
+        _seed_privacy(conn, firm)
         return {"firm": firm, "created": True}
     finally:
         if own:
@@ -264,6 +266,13 @@ def seed_phase5(conn, firm) -> dict:
     return {"firm2": firm2}
 
 
+
+def _seed_privacy(conn, firm):
+    users = {u["role"]: u for u in store.list_users(conn, firm["id"])}
+    clients = store.list_parties(conn, firm["id"], "cliente")
+    ana = next((c for c in clients if "Ana" in c["name"]), None)
+    privacy.seed_demo_privacy(conn, firm, users, ana)
+
 if __name__ == "__main__":
     result = seed_demo()
     print("Seed demo:", "creado" if result["created"] else "ya existía",
@@ -271,3 +280,4 @@ if __name__ == "__main__":
     for email, name, role in DEMO_USERS + DEMO2_USERS:
         print(f"  {role}: {email} / {DEMO_PASSWORD}")
     print(f"  plataforma: plataforma@demo.lawlab / {DEMO_PASSWORD}")
+

@@ -175,6 +175,28 @@ export const api = {
   whatsappReplyDecision: (id: string, msgId: string, data: Record<string, unknown>) =>
     request<any>(`/api/v2/whatsapp/conversations/${id}/replies/${msgId}/decision`,
       { method: 'POST', body: JSON.stringify(data) }),
+  privacyOverview: () => request<any>('/api/v2/privacy/overview'),
+  privacyMe: () => request<any>('/api/v2/privacy/me'),
+  privacyConsent: (data: Record<string, unknown>) =>
+    request<any>('/api/v2/privacy/consents',
+      { method: 'POST', body: JSON.stringify(data) }),
+  privacyRequest: (data: Record<string, unknown>) =>
+    request<any>('/api/v2/privacy/requests',
+      { method: 'POST', body: JSON.stringify(data) }),
+  privacyRequestPatch: (id: string, status: string) =>
+    request<any>(`/api/v2/privacy/requests/${id}`,
+      { method: 'PATCH', body: JSON.stringify({ status }) }),
+  privacyExport: (partyId: string) =>
+    request<any>(`/api/v2/privacy/parties/${partyId}/export`),
+  privacyErase: (partyId: string, confirm: string) =>
+    request<any>(`/api/v2/privacy/parties/${partyId}/erase`,
+      { method: 'POST', body: JSON.stringify({ confirm }) }),
+  privacyRetention: (dryRun: boolean, confirm = '') =>
+    request<any>('/api/v2/privacy/retention/execute',
+      { method: 'POST', body: JSON.stringify({ dry_run: dryRun, confirm }) }),
+  privacyIncident: (data: Record<string, unknown>) =>
+    request<any>('/api/v2/privacy/incidents',
+      { method: 'POST', body: JSON.stringify(data) }),
   jurisprudenceSearch: (data: Record<string, unknown>) =>
     request<Record<string, unknown>>('/api/v2/jurisprudence/search', {
       method: 'POST', body: JSON.stringify(data),

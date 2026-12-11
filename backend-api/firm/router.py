@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from services.calculator import calculate_spanish_severance
 from services.confirmation import validate_confirmed_case
 
+from . import privacy as _privacy
 from . import store
 from .security import hash_token, new_session_token, verify_password
 
@@ -738,9 +739,8 @@ def _matter_context(conn, user: dict, matter_id: Optional[str]):
             f"Cálculo confirmado guardado ({calc['kind']}): "
             f"{calc['inputs'].get('start_date')} → "
             f"{calc['inputs'].get('end_date')}.")
-    forbidden = [matter.get("client_name") or "",
-                 matter.get("opposing_name") or ""]
-    return facts, [name for name in forbidden if name]
+    forbidden = _privacy.known_identifiers(conn, user["firm_id"], matter_id)
+    return facts, forbidden
 
 
 @router.get("/knowledge/status")
@@ -812,7 +812,8 @@ def assistant_ask(payload: AssistantRequest,
     kconn = _knowledge.connect()
     try:
         answer = _assistant.ask(
-            kconn, user["firm_id"], payload.question.strip(),
+            kconn, user["firm_id"],
+            _privacy.pseudonymize(payload.question.strip(), forbidden)["text"],
             confirmed_facts=facts, forbidden_terms=forbidden,
             include_jurisprudence=payload.include_jurisprudence)
     finally:
@@ -841,7 +842,8 @@ def jurisprudence_search(payload: JurisprudenceRequest,
         _facts, forbidden = _matter_context(conn, user, payload.matter_id)
     finally:
         conn.close()
-    result = _assistant.search_jurisprudence(payload.query.strip(), forbidden)
+    clean = _privacy.pseudonymize(payload.query.strip(), forbidden)["text"]
+    result = _assistant.search_jurisprudence(clean, forbidden)
     conn = store.connect()
     try:
         store.audit(conn, user["firm_id"], user["id"], "jurisprudence_search",
@@ -896,7 +898,12 @@ def create_message(matter_id: str, payload: MessageRequest,
         raise HTTPException(422, "El mensaje no puede estar vacío.")
     conn = store.connect()
     try:
-        _visible_matter(conn, user, matter_id)
+        matter = _visible_matter(conn, user, matter_id)
+        if user["role"] != "cliente" and matter.get("client_party_id") and \
+                not _privacy.can_send(conn, user["firm_id"],
+                                      matter["client_party_id"], "portal"):
+            raise HTTPException(403, "Sin consentimiento vigente del cliente "
+                                "para mensajes por portal (baja u opt-in ausente).")
         msg = store.create_message(conn, user["firm_id"], matter_id, user, payload.body)
         store.audit(conn, user["firm_id"], user["id"], "create", "message", msg["id"],
                     f"matter={matter_id}")
@@ -917,7 +924,11 @@ def template_message(matter_id: str, payload: TemplateMessageRequest,
         raise HTTPException(422, "Indica el documento que se pide.")
     conn = store.connect()
     try:
-        _visible_matter(conn, user, matter_id)
+        matter = _visible_matter(conn, user, matter_id)
+        if matter.get("client_party_id") and not _privacy.can_send(
+                conn, user["firm_id"], matter["client_party_id"], "portal"):
+            raise HTTPException(403, "Sin consentimiento vigente del cliente "
+                                "para mensajes por portal (baja u opt-in ausente).")
         request = None
         if payload.template == "peticion_documentos":
             request = store.create_document_request(
@@ -1175,7 +1186,9 @@ def _safe_triage(row):
     return {"id": row["id"], "status": row["status"],
             "matter_id": row.get("matter_id"), "reference": row.get("reference"),
             "matter_title": row.get("matter_title"),
-            "client_ack": analysis.get("client_ack", ""),
+            "client_ack": (analysis.get("client_ack", "") + " " +
+                           _privacy.NOTICE_TEXT).strip(),
+            "privacy_notice_version": _privacy.NOTICE_VERSION,
             "missing_documents": analysis.get("missing_documents", []),
             "next_steps": ["El despacho revisará su consulta.",
                            "Suba la documentación pedida en su portal.",
@@ -1856,3 +1869,278 @@ def whatsapp_send_simulated(conv_id: str, message_id: str,
         return result
     finally:
         conn.close()
+
+
+# --- Privacidad RGPD ---------------------------------------------------------
+# Solo abogado/administracion gestiona; el cliente ve lo suyo, pide derechos
+# y se da de baja. Exportación/supresión auditadas. Ver docs/RGPD.md.
+
+class ConsentRequest(BaseModel):
+    party_id: str
+    channel: str  # whatsapp | email | portal
+    action: str  # granted | withdrawn
+    proof_channel: str = "portal"
+
+
+class RightsRequest(BaseModel):
+    party_id: Optional[str] = None
+    kind: str
+    detail: str = ""
+    matter_id: Optional[str] = None
+
+
+class RightsPatch(BaseModel):
+    status: str
+    note: str = ""
+
+
+class RectifyRequest(BaseModel):
+    name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class EraseRequest(BaseModel):
+    confirm: str = ""
+    legal_hold: bool = False
+    reason: str = ""
+
+
+class HoldRequest(BaseModel):
+    hold: bool
+    reason: str = ""
+
+
+class RetentionRequest(BaseModel):
+    confirm: str = ""
+    dry_run: bool = True
+
+
+class IncidentRequest(BaseModel):
+    title: str
+    description: str = ""
+    severity: str = "media"
+
+
+class IncidentPatch(BaseModel):
+    status: Optional[str] = None
+    severity: Optional[str] = None
+    description: Optional[str] = None
+    authority_notified_at: Optional[str] = None
+    subjects_notified_at: Optional[str] = None
+
+
+class TreatmentPatch(BaseModel):
+    legal_basis: Optional[str] = None
+    retention_days: Optional[int] = None
+    retention_note: Optional[str] = None
+    recipients: Optional[str] = None
+    data_categories: Optional[str] = None
+    purpose: Optional[str] = None
+
+
+class PseudonymizeRequest(BaseModel):
+    text: str
+    matter_id: Optional[str] = None
+    party_id: Optional[str] = None
+
+
+def _privacy_conn(fn):
+    conn = store.connect()
+    try:
+        result = fn(conn)
+        conn.commit()
+        return result
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    finally:
+        conn.close()
+
+
+def _own_party(user, party_id):
+    if user["role"] == "cliente":
+        if not user.get("party_id") or (party_id and party_id != user["party_id"]):
+            raise HTTPException(403, "Solo puedes gestionar tus propios datos.")
+        return user["party_id"]
+    if not party_id:
+        raise HTTPException(422, "Falta party_id.")
+    return party_id
+
+
+@router.get("/privacy/overview")
+def privacy_overview(user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    return _privacy_conn(lambda c: _privacy.overview(c, user))
+
+
+@router.get("/privacy/me")
+def privacy_me(user: dict = Depends(current_user)):
+    def fn(conn):
+        base = {"notice_version": _privacy.NOTICE_VERSION,
+                "notice": _privacy.NOTICE_TEXT,
+                "consent_texts": _privacy.CONSENT_TEXTS}
+        if user["role"] == "cliente" and user.get("party_id"):
+            base["consents"] = _privacy.list_consents(
+                conn, user["firm_id"], user["party_id"])
+            base["requests"] = _privacy.list_requests(
+                conn, user["firm_id"], user["party_id"])
+        return base
+    return _privacy_conn(fn)
+
+
+@router.post("/privacy/consents", status_code=201)
+def privacy_consent(payload: ConsentRequest,
+                    user: dict = Depends(current_user)):
+    if user["role"] != "cliente":
+        _require(user, _privacy.PRIVACY_ROLES)
+    party_id = _own_party(user, payload.party_id)
+    return _privacy_conn(lambda c: _privacy.record_consent(
+        c, user, party_id, payload.channel, payload.action,
+        payload.proof_channel))
+
+
+@router.post("/privacy/requests", status_code=201)
+def privacy_request_create(payload: RightsRequest,
+                           user: dict = Depends(current_user)):
+    if user["role"] != "cliente":
+        _require(user, _privacy.PRIVACY_ROLES)
+    party_id = _own_party(user, payload.party_id)
+    return _privacy_conn(lambda c: _privacy.create_request(
+        c, user, party_id, payload.kind, payload.detail, payload.matter_id))
+
+
+@router.get("/privacy/requests")
+def privacy_request_list(user: dict = Depends(current_user)):
+    if user["role"] == "cliente":
+        return _privacy_conn(lambda c: _privacy.list_requests(
+            c, user["firm_id"], user.get("party_id")))
+    _require(user, _privacy.PRIVACY_ROLES)
+    return _privacy_conn(lambda c: _privacy.list_requests(c, user["firm_id"]))
+
+
+@router.patch("/privacy/requests/{request_id}")
+def privacy_request_patch(request_id: str, payload: RightsPatch,
+                          user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    result = _privacy_conn(lambda c: _privacy.update_request(
+        c, user, request_id, payload.status, payload.note))
+    if not result:
+        raise HTTPException(404, "Solicitud no encontrada.")
+    return result
+
+
+@router.get("/privacy/parties/{party_id}/export")
+def privacy_export_party(party_id: str, user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    return _privacy_conn(lambda c: _privacy.export_party(c, user, party_id))
+
+
+@router.get("/privacy/matters/{matter_id}/export")
+def privacy_export_matter(matter_id: str, user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    def fn(conn):
+        matter = store.get_matter(conn, user["firm_id"], matter_id)
+        if not matter or not matter.get("client_party_id"):
+            raise LookupError("Expediente no encontrado.")
+        return _privacy.export_party(conn, user, matter["client_party_id"],
+                                     matter_id)
+    return _privacy_conn(fn)
+
+
+@router.patch("/privacy/parties/{party_id}")
+def privacy_rectify(party_id: str, payload: RectifyRequest,
+                    user: dict = Depends(current_user)):
+    if user["role"] != "cliente":
+        _require(user, _privacy.PRIVACY_ROLES)
+    _own_party(user, party_id)
+    return _privacy_conn(lambda c: _privacy.rectify_party(
+        c, user, party_id, payload.model_dump()))
+
+
+@router.post("/privacy/parties/{party_id}/erase")
+def privacy_erase(party_id: str, payload: EraseRequest,
+                  user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    if payload.confirm != "SUPRIMIR":
+        raise HTTPException(422, "Confirma escribiendo SUPRIMIR.")
+    return _privacy_conn(lambda c: _privacy.erase_party(
+        c, user, party_id, payload.legal_hold, payload.reason))
+
+
+@router.post("/privacy/matters/{matter_id}/legal-hold")
+def privacy_hold(matter_id: str, payload: HoldRequest,
+                 user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    return _privacy_conn(lambda c: _privacy.set_matter_hold(
+        c, user, matter_id, payload.hold, payload.reason))
+
+
+@router.get("/privacy/retention")
+def privacy_retention(user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    return _privacy_conn(lambda c: {
+        "candidates": _privacy.retention_candidates(c, user["firm_id"])})
+
+
+@router.post("/privacy/retention/execute")
+def privacy_retention_execute(payload: RetentionRequest,
+                              user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    if not payload.dry_run and payload.confirm != "EJECUTAR":
+        raise HTTPException(422, "Confirma escribiendo EJECUTAR o deja la simulación.")
+    return _privacy_conn(lambda c: _privacy.execute_retention(
+        c, user, payload.dry_run))
+
+
+@router.get("/privacy/incidents")
+def privacy_incidents(user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    return _privacy_conn(lambda c: _privacy.list_incidents(c, user["firm_id"]))
+
+
+@router.post("/privacy/incidents", status_code=201)
+def privacy_incident_create(payload: IncidentRequest,
+                            user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    return _privacy_conn(lambda c: _privacy.create_incident(
+        c, user, payload.title, payload.description, payload.severity))
+
+
+@router.patch("/privacy/incidents/{incident_id}")
+def privacy_incident_patch(incident_id: str, payload: IncidentPatch,
+                           user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    result = _privacy_conn(lambda c: _privacy.update_incident(
+        c, user, incident_id, payload.model_dump()))
+    if not result:
+        raise HTTPException(404, "Incidente no encontrado.")
+    return result
+
+
+@router.patch("/privacy/treatments/{code}")
+def privacy_treatment_patch(code: str, payload: TreatmentPatch,
+                            user: dict = Depends(current_user)):
+    _require(user, _privacy.PRIVACY_ROLES)
+    result = _privacy_conn(lambda c: _privacy.update_treatment(
+        c, user, code, payload.model_dump()))
+    if not result:
+        raise HTTPException(404, "Tratamiento no encontrado.")
+    return result
+
+
+@router.post("/privacy/pseudonymize")
+def privacy_pseudonymize(payload: PseudonymizeRequest,
+                         user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)
+    def fn(conn):
+        known = _privacy.known_identifiers(
+            conn, user["firm_id"], payload.matter_id, payload.party_id)
+        result = _privacy.pseudonymize(payload.text, known)
+        store.audit(conn, user["firm_id"], user["id"],
+                    "privacy_pseudonymize", "matter", payload.matter_id or "-",
+                    "sustituidos: " + ",".join(result["replaced"]))
+        return result
+    return _privacy_conn(fn)

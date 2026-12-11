@@ -34,4 +34,4 @@ Romero. Detalle en `README.md`; estado vivo en `docs/PROJECT_STATE.md`.
 - La IA no sustituye al abogado: una persona confirma datos, plazos,
   estrategia y firma. Extraer no calcula; confirmar calcula.
 - Tests: `cd backend-api && .venv/bin/pytest -q` y
-  `cd frontend-web && npm run build` (47 tests en verde tras retirar la alfa, 11 dic 2026).
+  `cd frontend-web && npm run build` (70 tests en verde con capa RGPD, 11 dic 2026).

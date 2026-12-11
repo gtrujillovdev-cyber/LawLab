@@ -31,3 +31,11 @@
   automatizable solo acuse/estado/documentos/recordatorios con opt-in y
   límites. Consejo jurídico y escritos nunca sin OK del abogado. Fuera de
   ventana 24 h, solo plantillas Meta aprobadas.
+
+- **RGPD verificable, no papel (11 dic 2026):** consentimiento opt-in por
+  canal con prueba y baja que bloquea salientes en código; derechos
+  operativos con plazo de 1 mes; supresión con excepción de conservación
+  legal (metadatos mínimos); seudonimización obligatoria antes de salir a
+  CENDOJ/IA. Bases/retenciones orientativas hasta validación abogado/DPD
+  de Bores; cifrado en reposo y backups cifrados son requisito previo a
+  datos reales, no se fingen en la demo.

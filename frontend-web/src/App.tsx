@@ -13,9 +13,10 @@ import TriageView from './components/Triage';
 import InboxAssistant from './components/InboxAssistant';
 import Drafts from './components/Drafts';
 import SignQueue from './components/SignQueue';
+import Privacy, { PrivacyClient } from './components/Privacy';
 import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'firmar' | 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes' | 'triaje' | 'asistente' | 'escritos';
+type View = 'firmar' | 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes' | 'triaje' | 'asistente' | 'escritos' | 'privacidad';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -86,6 +87,7 @@ export default function App() {
           <button className={view === 'portal' ? 'nav active' : 'nav'} onClick={() => setView('portal')}>Mi caso</button>
           <button className={view === 'mensajes' ? 'nav active' : 'nav'} onClick={() => setView('mensajes')}>Mensajes{dash?.unread_count ? ` (${dash.unread_count})` : ''}</button>
           <button className={view === 'triaje' ? 'nav active' : 'nav'} onClick={() => setView('triaje')}>Nueva consulta</button>
+          <button className={view === 'privacidad' ? 'nav active' : 'nav'} onClick={() => setView('privacidad')}>Privacidad</button>
         </>) : (<>
           <button className={view === 'firmar' ? 'nav active' : 'nav'} onClick={() => setView('firmar')}>Para firmar</button>
           <button className={view === 'asistente' ? 'nav active' : 'nav'} onClick={() => setView('asistente')}>Bandeja</button>
@@ -93,7 +95,9 @@ export default function App() {
           <details className="more-nav"><summary>Más</summary>
             <div className="more-menu">
               {([['tablero','Expedientes'],['plazos','Plazos'],['clientes','Clientes'],
-                 ['legislacion','Legislación'],['informes','Informes'],['hoy','Resumen del día']] as const)
+                 ['legislacion','Legislación'],['informes','Informes'],['hoy','Resumen del día'],
+                 ...((user.role === 'abogado' || user.role === 'administracion')
+                   ? [['privacidad','Privacidad'] as const] : [])] as const)
                 .map(([v,label]) => (
                   <button key={v} className="nav" onClick={(e) => {
                     setView(v); e.currentTarget.closest('details')?.removeAttribute('open');
@@ -184,6 +188,12 @@ export default function App() {
         )}
         {view === 'informes' && user.role !== 'cliente' && (
           <><h1>Informe del despacho</h1><Reports /></>
+        )}
+        {view === 'privacidad' && user.role === 'cliente' && (
+          <><h1>Privacidad</h1><PrivacyClient user={user} /></>
+        )}
+        {view === 'privacidad' && (user.role === 'abogado' || user.role === 'administracion') && (
+          <><h1>Privacidad (RGPD)</h1><Privacy /></>
         )}
         {view === 'expediente' && openId && (
           <MatterDetail id={openId} user={user}

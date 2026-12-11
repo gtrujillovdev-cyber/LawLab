@@ -24,7 +24,12 @@ arquitectura en `ARQUITECTURA-V2.md`; lógica en `LOGICA-DE-NEGOCIO.md`.
   banderas de nulidad, documentos que faltan, preguntas siguientes, plazo
   potencial y legislación citada; al cliente solo acuse y próximos pasos;
   el abogado aprueba/edita/rechaza y convierte en expediente.
-- Verificación: 47 tests en verde (54 antes de retirar la alfa), build web
+- Capa RGPD (11 dic 2026): registro de tratamientos, opt-in/baja por canal
+  que bloquea salientes, derechos con plazo 1 mes, export/rectificación/
+  supresión con conservación legal, retención manual, incidentes,
+  seudonimización previa a CENDOJ/IA y UI Privacidad. Detalle y checklist
+  Bores en `docs/RGPD.md`; validación abogado/DPD pendiente.
+- Verificación: 70 tests en verde (10 RGPD nuevos), build web
   correcto, web por Tailscale 200. Demo para Rafael preparada
   (`docs/DEMO-RAFAEL.md`), nada enviado.
 - Refactorización 11 dic 2026: eliminada la alfa v1 completa (API `/api/v1`
@@ -37,7 +42,7 @@ arquitectura en `ARQUITECTURA-V2.md`; lógica en `LOGICA-DE-NEGOCIO.md`.
   Frontend Swift eliminado el 11 dic 2026.
 
 ## Git
-- `main` 9 commits por delante de origin, árbol limpio, SIN push.
+- `main` al día con origin antes de la capa RGPD; commit local RGPD sin push.
 
 ## Bloqueos / pendientes de terceros
 - Validación de Rafael antes de datos reales: plazos (fecha de efectos,

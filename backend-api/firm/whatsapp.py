@@ -17,6 +17,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from . import inbox as _inbox
+from . import privacy as _privacy
 from . import store, triage as _triage
 
 STATES = ("nuevo", "triaje", "esperando_documentos", "en_revision_abogado",
@@ -312,6 +313,10 @@ def start_or_update(conn, user, payload, citations_fn=None, now=None):
                      "Entendido, no le escribiremos más por WhatsApp. "
                      "Si necesita algo, puede llamarnos al despacho.",
                      "acuse")
+        if conv.get("client_party_id"):
+            _privacy.record_consent(conn, user, conv["client_party_id"],
+                                    "whatsapp", "withdrawn", "whatsapp_baja",
+                                    sync_whatsapp=False)
         store.audit(conn, firm_id, user["id"], "whatsapp_opt_out",
                     "wa_conversation", conv["id"], "")
         return get_conversation(conn, firm_id, conv["id"]), created
@@ -338,6 +343,10 @@ def start_or_update(conn, user, payload, citations_fn=None, now=None):
             "category=? WHERE id=?",
             (conv["matter_id"], conv["client_party_id"], conv["category"],
              conv["id"]))
+        if conv["client_party_id"] and payload.get("opt_in"):
+            _privacy.record_consent(conn, user, conv["client_party_id"],
+                                    "whatsapp", "granted", "whatsapp_opt_in",
+                                    sync_whatsapp=False)
         if conv["client_party_id"]:
             store._one(conn.execute(
                 "UPDATE parties SET phone=? WHERE firm_id=? AND id=? "
@@ -350,7 +359,8 @@ def start_or_update(conn, user, payload, citations_fn=None, now=None):
                      "pediremos la documentación por este chat, paso a "
                      "paso. Si le llega algún documento con fecha, "
                      "reenvíenoslo el mismo día y no firme nada sin "
-                     "consultarnos.", "acuse", "acuse_consulta")
+                     "consultarnos. " + _privacy.NOTICE_TEXT,
+                     "acuse", "acuse_consulta")
         _request_next_document(conn, conv)
     else:
         _draft_reply(conn, conv,
@@ -467,7 +477,9 @@ def propose_reminder(conn, user, conv_id):
     conv = get_conversation(conn, user["firm_id"], conv_id)
     if not conv:
         return None
-    if conv["opted_out"] or not conv["opt_in"]:
+    if conv["opted_out"] or not conv["opt_in"] or (
+            conv.get("client_party_id") and not _privacy.can_send(
+                conn, user["firm_id"], conv["client_party_id"], "whatsapp")):
         raise ValueError("Sin opt-in vigente: no se propone recordatorio.")
     nxt = _next_pending(conn, conv_id)
     if not nxt:
@@ -502,7 +514,10 @@ def decide_reply(conn, user, conv_id, message_id, decision,
         conn.execute("UPDATE wa_messages SET body=? WHERE id=?",
                      (edited_body.strip(), message_id))
     elif decision in ("aprobar", "rechazar"):
-        if conv["opted_out"] and decision == "aprobar":
+        if decision == "aprobar" and (conv["opted_out"] or (
+                conv.get("client_party_id") and not _privacy.can_send(
+                    conn, user["firm_id"], conv["client_party_id"],
+                    "whatsapp"))):
             raise ValueError("Cliente dado de baja: no se aprueba envío.")
         status = "aprobado_simulado" if decision == "aprobar" \
             else "rechazado"
@@ -566,7 +581,9 @@ def send_approved(conn, user, conv_id, message_id, wa_id=""):
                None)
     if not msg or msg["status"] != "aprobado_simulado":
         raise ValueError("Solo se envía un borrador aprobado por humano.")
-    if conv["opted_out"] or not conv["opt_in"]:
+    if conv["opted_out"] or not conv["opt_in"] or (
+            conv.get("client_party_id") and not _privacy.can_send(
+                conn, user["firm_id"], conv["client_party_id"], "whatsapp")):
         raise ValueError("Sin opt-in vigente.")
     window = conv["window"]
     payload = build_send_payload(

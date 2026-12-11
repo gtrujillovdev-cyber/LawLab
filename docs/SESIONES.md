@@ -284,3 +284,26 @@
   aprobables. Adaptador Meta desactivado sin configuración.
 - Webhook crea conversación+triaje+checklist; simulador en «Para firmar».
   Alta Bores, costes, RGPD y pitch en docs/WHATSAPP-API.md. Sin push.
+
+## 11 dic 2026 — Capa RGPD/LGPD verificable
+- Nuevo `firm/privacy.py`: registro de tratamientos sembrado por despacho
+  (triaje/expediente/comunicaciones/documentos/IA con base jurídica y
+  retención), consentimientos opt-in WhatsApp/correo/portal con texto
+  versionado 2026-12-11.v1 y prueba fecha/canal, baja inmediata que bloquea
+  salientes (portal y WhatsApp sincronizados), solicitudes de derechos con
+  plazo 1 mes (oposición retira consentimientos), retención con candidatos
+  y ejecución manual abogado/admin (simulación por defecto), incidentes.
+- Derechos operativos: export JSON cliente/expediente, rectificación y
+  supresión/anonimización con confirmación; expediente cerrado o hold de
+  conservación legal conserva metadatos mínimos. Solo abogado/administracion,
+  aislamiento por tenant y auditoría de todo. Seudonimización (nombre,
+  email, teléfono, DNI/NIE, IBAN) antes de CENDOJ/IA; aviso RGPD versionado
+  en acuses de triaje/WhatsApp/portal.
+- UI sobria «Privacidad» en Más (abogado/admin) y pestaña cliente (aviso,
+  baja, pedir derechos). `docs/RGPD.md`: registro, bases, retención,
+  derechos, seguridad, cifrado en reposo/backups cifrados como diseño
+  pendiente, brechas 72 h, encargados DPA y checklist Bores.
+- Verificación: 70 tests en verde (10 nuevos RGPD), build web OK, smoke con
+  instancia temporal (seed + overview: 5 tratamientos, 3 opt-in demo) y web
+  5173 200. La demo viva en :8000 sigue con código anterior hasta reiniciarla
+  (`scripts/arrancar.sh`). Sin datos reales, sin envíos, sin push.

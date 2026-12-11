@@ -831,7 +831,11 @@ MESSAGE_TEMPLATES = {
     "peticion_documentos": "Hola, para seguir con su expediente necesitamos que suba: {document}. "
                            "Puede hacerlo desde su portal, en «Documentos que faltan». Gracias.",
     "acuse": "Hemos recibido su mensaje/documentación y queda registrado en su expediente. "
-             "Le avisaremos por este mismo canal de los próximos pasos.",
+             "Le avisaremos por este mismo canal de los próximos pasos. "
+             "Protección de datos (2026-12-11.v1): tratamos sus datos para "
+             "gestionar su expediente; puede ejercer acceso, rectificación, "
+             "supresión y oposición, y darse de baja, desde su portal o "
+             "escribiendo al despacho.",
 }
 
 
