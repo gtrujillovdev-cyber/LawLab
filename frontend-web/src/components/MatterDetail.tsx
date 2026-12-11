@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { STATUSES, eur, statusColor, statusLabel, type Matter, type User } from '../types';
+import { DeadlineCard, TaskList } from './Deadlines';
 
-const TABS = ['Resumen', 'Cronología', 'Documentos', 'Cálculos'] as const;
+const TABS = ['Resumen', 'Plazos y tareas', 'Cronología', 'Documentos', 'Cálculos'] as const;
 
 export default function MatterDetail({ id, user, onBack, onChanged }: {
   id: string; user: User; onBack: () => void; onChanged: () => void;
@@ -71,6 +72,57 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
             </label>
           )}
         </section>
+      )}
+
+      {tab === 'Plazos y tareas' && (
+        <div className="stack">
+          <section className="panel stack">
+            <h2>🚦 Plazo de caducidad del despido</h2>
+            {(matter.deadlines ?? []).map((d) =>
+              <DeadlineCard key={d.id} deadline={d} />)}
+            {(matter.deadlines ?? []).length === 0 &&
+              <p className="muted">Sin plazo calculado. Confirma la fecha de
+                efectos (y papeleta/acto si los hay): calcula el motor
+                determinista, nunca la IA.</p>}
+            {(matter.deadlines ?? []).flatMap((d) => d.result.citations)
+              .filter((c, i, all) => all.indexOf(c) === i)
+              .map((c) => <p key={c} className="muted small">⚖️ {c}</p>)}
+            {canWrite && <DeadlineForm
+              initial={matter.deadlines?.[0]}
+              onSubmit={(data) => act(() => api.dismissalDeadline(id, data))} />}
+          </section>
+
+          <section className="panel stack">
+            <h2>✅ Tareas y checklist
+              ({(matter.tasks ?? []).filter((t) => t.status === 'pendiente').length}
+              {' '}pendientes)</h2>
+            <TaskList tasks={matter.tasks ?? []} showMatter={false}
+              onToggle={canWrite ? (t) => act(() => api.patchTask(t.id,
+                { status: t.status === 'hecha' ? 'pendiente' : 'hecha' })) : undefined} />
+            {canWrite && (
+              <>
+                <button onClick={() => act(() => api.checklistDespido(id))}>
+                  📋 Aplicar checklist documental de despido (triaje)
+                </button>
+                <TaskForm onSubmit={(data) => act(() => api.createTask(id, data))} />
+              </>)}
+          </section>
+
+          <section className="panel stack">
+            <h2>⏳ Revisión del abogado</h2>
+            {(matter.reviews ?? []).map((r) => (
+              <p key={r.id} className="small">
+                <strong>{r.status}</strong>
+                {r.requested_by_name && <> · preparado por {r.requested_by_name}</>}
+                {r.note && <> · «{r.note}»</>}
+                {r.decision_note && <> · decisión: «{r.decision_note}»</>}
+              </p>))}
+            {(matter.reviews ?? []).length === 0 &&
+              <p className="muted">Sin revisiones todavía.</p>}
+            {canWrite && <ReviewForm
+              onSubmit={(note) => act(() => api.requestReview(id, note))} />}
+          </section>
+        </div>
       )}
 
       {tab === 'Cronología' && (
@@ -217,6 +269,87 @@ function SeveranceForm({ onSubmit }: { onSubmit: (d: Record<string, unknown>) =>
       <button className="primary" type="submit" disabled={!confirmed}>
         Calcular y guardar en el expediente
       </button>
+    </form>
+  );
+}
+
+
+function DeadlineForm({ initial, onSubmit }: {
+  initial?: { effects_date: string; papeleta_date: string | null;
+              conciliation_date: string | null };
+  onSubmit: (d: Record<string, unknown>) => void;
+}) {
+  const [effects, setEffects] = useState(initial?.effects_date ?? '');
+  const [papeleta, setPapeleta] = useState(initial?.papeleta_date ?? '');
+  const [acto, setActo] = useState(initial?.conciliation_date ?? '');
+  const [confirmed, setConfirmed] = useState(false);
+  return (
+    <form className="form" onSubmit={(e) => {
+      e.preventDefault();
+      onSubmit({ effects_date: effects, papeleta_date: papeleta || null,
+                 conciliation_date: acto || null, confirmed });
+    }}>
+      <h3>{initial ? 'Actualizar fechas del plazo' : 'Calcular plazo'}</h3>
+      <label>Fecha de efectos del despido
+        <input type="date" value={effects} required
+          onChange={(e) => setEffects(e.target.value)} />
+      </label>
+      <label>Fecha de la papeleta de conciliación (si se presentó)
+        <input type="date" value={papeleta}
+          onChange={(e) => setPapeleta(e.target.value)} />
+      </label>
+      <label>Fecha del acto de conciliación (si se celebró)
+        <input type="date" value={acto} onChange={(e) => setActo(e.target.value)} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={confirmed}
+          onChange={(e) => setConfirmed(e.target.checked)} />
+        Confirmo estas fechas (revisión humana; pendiente de validación por Rafael)
+      </label>
+      <button className="primary" type="submit" disabled={!confirmed || !effects}>
+        Calcular plazo (20 días hábiles)
+      </button>
+    </form>
+  );
+}
+
+function TaskForm({ onSubmit }: { onSubmit: (d: Record<string, unknown>) => void }) {
+  const [title, setTitle] = useState('');
+  const [role, setRole] = useState('equipo');
+  const [due, setDue] = useState('');
+  return (
+    <form className="form" onSubmit={(e) => {
+      e.preventDefault();
+      onSubmit({ title, assignee_role: role, due_date: due || null });
+      setTitle(''); setDue('');
+    }}>
+      <h3>Nueva tarea</h3>
+      <input placeholder="Título (p. ej. Pedir nóminas de 2025)" value={title}
+        onChange={(e) => setTitle(e.target.value)} required />
+      <label>Responsable (rol)
+        <select value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="equipo">Equipo</option>
+          <option value="abogado">Abogado</option>
+          <option value="administracion">Administración</option>
+        </select>
+      </label>
+      <label>Vence (opcional)
+        <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+      </label>
+      <button className="primary" type="submit">Añadir tarea</button>
+    </form>
+  );
+}
+
+function ReviewForm({ onSubmit }: { onSubmit: (note: string) => void }) {
+  const [note, setNote] = useState('');
+  return (
+    <form className="inline-form" onSubmit={(e) => {
+      e.preventDefault(); onSubmit(note); setNote('');
+    }}>
+      <input placeholder="Nota para el abogado (qué está listo)"
+        value={note} onChange={(e) => setNote(e.target.value)} />
+      <button className="primary" type="submit">⏳ Listo para revisión</button>
     </form>
   );
 }

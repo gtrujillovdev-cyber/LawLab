@@ -1,4 +1,4 @@
-"""Seed de demostración 100% ficticio e idempotente (fase 1).
+"""Seed de demostración 100% ficticio e idempotente (fases 1 y 2).
 
 Crea el despacho demo con un usuario por rol y expedientes ficticios en
 varios estados procesales. La contraseña demo es solo para local y está
@@ -23,6 +23,7 @@ def seed_demo(conn=None) -> dict:
     try:
         firm = store.get_firm_by_slug(conn, "demo")
         if firm:
+            seed_phase2(conn, firm)  # actualiza la demo de fase 1, idempotente
             return {"firm": firm, "created": False}
         firm = store.create_firm(conn, "demo", "Despacho Demo Laboral")
         fid = firm["id"]
@@ -77,11 +78,95 @@ def seed_demo(conn=None) -> dict:
         store.audit(conn, fid, users["abogado"]["id"], "seed", "firm", fid,
                     "Seed demo ficticio creado")
         conn.commit()
+        seed_phase2(conn, firm)
         return {"firm": firm, "created": True}
     finally:
         if own:
             conn.close()
 
+
+
+
+def _business_days_ago(n: int):
+    """Fecha de hace n días hábiles (para que el semáforo demo se vea hoy)."""
+    from datetime import date, timedelta
+
+    from . import deadlines
+
+    day, counted = date.today(), 0
+    holidays = {date.fromisoformat(h["date"]) for h in deadlines.SEED_HOLIDAYS}
+    while counted < n:
+        day -= timedelta(days=1)
+        if day.weekday() < 5 and day not in holidays:
+            counted += 1
+    return day
+
+
+def seed_phase2(conn, firm) -> dict:
+    """Plazos/tareas/revisión demo ficticios, fechas relativas a hoy.
+
+    Idempotente: si el despacho ya tiene tareas, no toca nada. Sirve también
+    para actualizar la demo de fase 1 ya creada.
+    """
+    from datetime import date, timedelta
+
+    fid = firm["id"]
+    store.ensure_seed_holidays(conn, fid)
+    if store.list_tasks(conn, fid):
+        conn.commit()
+        return {"created": False}
+    users = {u["role"]: u for u in store.list_users(conn, fid)}
+    matters = {m["status"]: m for m in store.list_matters(conn, fid)}
+    equipo, abogado = users["equipo"]["id"], users["abogado"]["id"]
+    today = date.today()
+
+    # Revisión (Ana, despido): quedan ~3 días hábiles, checklist a medias,
+    # esperando revisión del abogado.
+    m = matters.get("revision")
+    if m:
+        store.upsert_dismissal_deadline(conn, fid, m["id"], equipo,
+                                        _business_days_ago(17))
+        created = store.apply_dismissal_checklist(conn, fid, m["id"], equipo, equipo)
+        for task in created[:3]:
+            store.update_task(conn, fid, task["id"], equipo, status="hecha")
+        store.create_review(conn, fid, m["id"], equipo,
+                            "Triaje y checklist preparados (demo). Revisar plazo: "
+                            "quedan pocos días hábiles.")
+    # Conciliación (Marta): papeleta presentada, plazo suspendido.
+    m = matters.get("conciliacion")
+    if m:
+        store.upsert_dismissal_deadline(
+            conn, fid, m["id"], equipo, _business_days_ago(28),
+            papeleta_date=_business_days_ago(12))
+        store.create_task(conn, fid, m["id"], equipo,
+                          "Confirmar fecha del acto de conciliación (demo)",
+                          assignee_user_id=equipo, due_date=today + timedelta(days=2))
+    # Demanda (Jorge): acto celebrado, plazo reanudado y crítico.
+    m = matters.get("demanda")
+    if m:
+        store.upsert_dismissal_deadline(
+            conn, fid, m["id"], abogado, _business_days_ago(35),
+            papeleta_date=_business_days_ago(30),
+            conciliation_date=_business_days_ago(15))
+        store.create_task(conn, fid, m["id"], equipo,
+                          "Cerrar documental numerada para la demanda (demo)",
+                          assignee_user_id=equipo, due_date=today + timedelta(days=1))
+    # Entrada/estudio: tareas sueltas del equipo y administración.
+    m = matters.get("intake")
+    if m:
+        store.create_task(conn, fid, m["id"], equipo,
+                          "Pedir carta de despido y nóminas al cliente (demo)",
+                          assignee_user_id=equipo, due_date=today)
+    m = matters.get("estudio")
+    if m:
+        store.create_task(conn, fid, m["id"], equipo,
+                          "Revisar nóminas y horas extra (demo)",
+                          assignee_user_id=equipo,
+                          due_date=today + timedelta(days=3))
+    store.audit(conn, fid, abogado, "seed", "firm", fid,
+                "Seed fase 2 demo: plazos, tareas y cola de revisión")
+    conn.commit()
+    return {"created": True}
 
 if __name__ == "__main__":
     result = seed_demo()

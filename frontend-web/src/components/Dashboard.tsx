@@ -1,8 +1,11 @@
-import { STATUSES, type Dashboard as Dash } from '../types';
+import { STATUSES, type Dashboard as Dash, type Review, type Task, type User } from '../types';
 import { MatterCard } from './Board';
+import { DeadlineCard, ReviewQueue, TaskList } from './Deadlines';
 
-export default function Dashboard({ data, onOpen }: {
-  data: Dash; onOpen: (id: string) => void;
+export default function Dashboard({ data, user, onOpen, onToggleTask, onDecideReview }: {
+  data: Dash; user: User; onOpen: (id: string) => void;
+  onToggleTask: (task: Task) => void;
+  onDecideReview: (review: Review, decision: string, note: string) => void;
 }) {
   return (
     <div className="stack">
@@ -16,15 +19,33 @@ export default function Dashboard({ data, onOpen }: {
         ))}
       </section>
 
-      <section className="panel">
-        <h2>⏳ Esperando revisión del abogado ({data.waiting_review.length})</h2>
-        {data.waiting_review.length === 0
-          ? <p className="muted">Nada pendiente de revisión. Buen trabajo.</p>
-          : <div className="card-grid">
+      <section className="panel stack">
+        <h2>🚦 Vencimientos próximos ({data.upcoming_deadlines.length})</h2>
+        {data.upcoming_deadlines.length === 0
+          ? <p className="muted">Sin plazos calculados todavía.</p>
+          : data.upcoming_deadlines.map((d) =>
+              <DeadlineCard key={d.id} deadline={d} onOpen={onOpen} />)}
+        <p className="muted small">{data.holidays_note} Plazos pendientes de
+          validación por Rafael.</p>
+      </section>
+
+      <div className="two-col">
+        <section className="panel stack">
+          <h2>⏳ Cola de revisión del abogado ({data.review_queue.length})</h2>
+          <ReviewQueue reviews={data.review_queue} user={user}
+            onDecide={onDecideReview} onOpen={onOpen} />
+          {data.waiting_review.length > data.review_queue.length && (
+            <div className="card-grid">
               {data.waiting_review.map((m) =>
                 <MatterCard key={m.id} matter={m} onOpen={onOpen} />)}
-            </div>}
-      </section>
+            </div>)}
+        </section>
+        <section className="panel stack">
+          <h2>✅ Mis tareas pendientes ({data.my_pending_tasks.length})</h2>
+          <TaskList tasks={data.my_pending_tasks} onToggle={onToggleTask}
+            onOpen={onOpen} />
+        </section>
+      </div>
 
       <section className="panel">
         <h2>Actividad reciente</h2>

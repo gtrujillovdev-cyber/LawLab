@@ -1,4 +1,4 @@
-import type { Dashboard, Matter, Party, User } from './types';
+import type { Dashboard, Deadline, Holiday, Matter, Party, Review, Task, User } from './types';
 
 const TOKEN_KEY = 'lawlab-token';
 
@@ -51,6 +51,35 @@ export const api = {
     request(`/api/v2/matters/${id}/calculations/despido`, {
       method: 'POST', body: JSON.stringify(data),
     }),
+  deadlines: () => request<Deadline[]>('/api/v2/deadlines'),
+  dismissalDeadline: (id: string, data: Record<string, unknown>) =>
+    request<Deadline>(`/api/v2/matters/${id}/deadlines/despido`, {
+      method: 'POST', body: JSON.stringify(data),
+    }),
+  tasks: (mine = false) => request<Task[]>(`/api/v2/tasks${mine ? '?mine=true' : ''}`),
+  createTask: (id: string, data: Record<string, unknown>) =>
+    request<Task>(`/api/v2/matters/${id}/tasks`, {
+      method: 'POST', body: JSON.stringify(data),
+    }),
+  patchTask: (taskId: string, data: Record<string, unknown>) =>
+    request<Task>(`/api/v2/tasks/${taskId}`, {
+      method: 'PATCH', body: JSON.stringify(data),
+    }),
+  checklistDespido: (id: string) =>
+    request<{ created: number }>(`/api/v2/matters/${id}/tasks/checklist-despido`, {
+      method: 'POST', body: JSON.stringify({}),
+    }),
+  reviews: () => request<Review[]>('/api/v2/reviews'),
+  requestReview: (id: string, note: string) =>
+    request<Review>(`/api/v2/matters/${id}/reviews`, {
+      method: 'POST', body: JSON.stringify({ note }),
+    }),
+  decideReview: (reviewId: string, decision: string, note: string) =>
+    request<Review>(`/api/v2/reviews/${reviewId}/decision`, {
+      method: 'POST', body: JSON.stringify({ decision, note }),
+    }),
+  holidays: () => request<{ note: string; holidays: Holiday[] }>('/api/v2/holidays'),
+  users: () => request<{ id: string; name: string; role: string }[]>('/api/v2/users'),
   parties: () => request<Party[]>('/api/v2/parties'),
   createParty: (data: Record<string, unknown>) =>
     request<Party>('/api/v2/parties', { method: 'POST', body: JSON.stringify(data) }),

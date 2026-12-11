@@ -19,6 +19,7 @@ export interface Matter {
   team: { id: string; name: string; role: string }[];
   created_at: string; updated_at: string;
   activities?: Activity[]; documents?: MatterDocument[]; calculations?: Calculation[];
+  deadlines?: Deadline[]; tasks?: Task[]; reviews?: Review[];
 }
 
 export interface Activity {
@@ -51,6 +52,8 @@ export interface Calculation {
 export interface Dashboard {
   by_status: Record<string, number>; total_matters: number;
   waiting_review: Matter[]; recent_matters: Matter[]; recent_activity: Activity[];
+  upcoming_deadlines: Deadline[]; pending_tasks: Task[];
+  my_pending_tasks: Task[]; review_queue: Review[]; holidays_note: string;
 }
 
 export const STATUSES: { id: string; label: string; color: string }[] = [
@@ -69,3 +72,58 @@ export const statusColor = (id: string) =>
 
 export const eur = (n: number) =>
   n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+
+// --- Fase 2: plazos, tareas, revisión ---
+export type SemaphoreLevel = 'vencido' | 'critico' | 'proximo' | 'ok';
+
+export interface Deadline {
+  id: string; matter_id: string; reference: string; matter_title: string;
+  kind: string; effects_date: string; papeleta_date: string | null;
+  conciliation_date: string | null; confirmed: number; rule_version: string;
+  demanda_deadline: string; papeleta_deadline: string; state: string;
+  semaphore: { level: SemaphoreLevel; business_days_remaining: number;
+               calendar_days_remaining: number };
+  result: {
+    citations: string[]; warnings: string[]; resume_date: string | null;
+    suspension_cap_date: string | null;
+    business_days_consumed: number | null;
+    business_days_remaining_at_suspension: number | null;
+  };
+}
+
+export interface Task {
+  id: string; matter_id: string; reference: string; matter_title: string;
+  title: string; detail: string; assignee_user_id: string | null;
+  assignee_name: string | null; assignee_role: string;
+  status: 'pendiente' | 'hecha'; due_date: string | null; source: string;
+}
+
+export interface Review {
+  id: string; matter_id: string; reference: string; matter_title: string;
+  note: string; status: 'pendiente' | 'aprobada' | 'devuelta';
+  requested_by_name: string | null; decided_by_name: string | null;
+  decision_note: string; created_at: string;
+}
+
+export interface Holiday {
+  id: string; date: string; name: string; scope: string; source: string;
+}
+
+export const SEMAPHORE: Record<SemaphoreLevel, { label: string; color: string }> = {
+  vencido: { label: 'Vencido', color: '#dc2626' },
+  critico: { label: 'Crítico', color: '#ea580c' },
+  proximo: { label: 'Próximo', color: '#d97706' },
+  ok: { label: 'En plazo', color: '#16a34a' },
+};
+
+export const DEADLINE_STATE: Record<string, string> = {
+  sin_papeleta: 'Sin papeleta: presentar antes del vencimiento',
+  suspendido: 'Suspendido por conciliación',
+  reanudado_tras_acto: 'Reanudado tras el acto de conciliación',
+  reanudado_sin_acto: 'Reanudado sin acto (15 días hábiles, LRJS 65.1)',
+  papeleta_fuera_de_plazo: 'Papeleta fuera de plazo: revisión urgente',
+};
+
+export const fmtDate = (iso: string | null) =>
+  iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('es-ES',
+    { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '—';

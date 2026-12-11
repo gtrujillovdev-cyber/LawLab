@@ -99,9 +99,21 @@ la API del BOE; no se inventan.
 
 ## Estado honesto
 
-- Hoy: diseño definido e inventario cerrado; el embrión ya sincronizaba ET y
-  LRJS por artículos desde el BOE, pero con duplicados al re-sincronizar y
-  metadatos perdidos al recuperar. Eso se rehace, no se reutiliza tal cual.
-- Pendiente (fase 3): módulo de conocimiento con ingesta idempotente,
-  búsqueda citada con tests e índice interno del manual. No se afirma que
-  la legislación esté «metida» hasta que la búsqueda citada esté probada.
+- Hecho el 11 dic 2026 (fase 2, esqueleto): `backend-api/firm/knowledge.py`
+  (solo stdlib) ingiere por artículos el XML consolidado del BOE de ET
+  (BOE-A-2015-11430, 129 artículos) y LRJS (BOE-A-2011-15936, 321 artículos)
+  a SQLite local separada `backend-api/data/knowledge.sqlite3` (ignorada por
+  git: el texto no va al repo). Idempotencia verificada: re-sync con
+  0 insertados y 450 sin cambio; actualiza solo si cambia el hash del
+  artículo. Búsqueda citada básica por términos (norma, artículo, id BOE y
+  enlace en cada resultado), con tests sobre fixture local sin red.
+  Uso: `python -m firm.knowledge sync|search <términos>|stats`.
+  Las reglas del motor de plazos se verificaron contra este texto BOE
+  (ET art. 59.3; LRJS arts. 65.1-65.2 y 103.1).
+- Pendiente (fase 3, plan ejecutable): resto de normas del inventario
+  (LGSS, LISOS, LPRL, igualdad, trabajo a distancia… verificando cada id
+  BOE en la ingesta), versionado por fecha de vigencia con aviso de cambios,
+  búsqueda semántica/embeddings locales sobre los artículos ya ingeridos,
+  índice interno del manual por despacho con permisos, y exposición en la
+  API/UI con citas junto a cada afirmación. Jurisprudencia: solo con el
+  flujo de verificación oficial descrito arriba.

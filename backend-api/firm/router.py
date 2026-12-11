@@ -1,4 +1,4 @@
-"""API v2 del núcleo del despacho: auth, tablero, partes, expedientes.
+"""API v2 del despacho: auth, tablero, expedientes, plazos/tareas/revisión (fase 2).
 
 Permisos por rol (fase 1):
 - abogado: todo dentro de su despacho.
@@ -158,7 +158,7 @@ def dashboard(user: dict = Depends(current_user)):
     conn = store.connect()
     try:
         scope = user.get("party_id") if user["role"] == "cliente" else None
-        return store.dashboard(conn, user["firm_id"], scope)
+        return store.dashboard(conn, user["firm_id"], scope, user_id=user["id"])
     finally:
         conn.close()
 
@@ -244,6 +244,10 @@ def matter_detail(matter_id: str, user: dict = Depends(current_user)):
         matter["activities"] = store.list_activities(conn, matter_id)
         matter["documents"] = store.list_documents(conn, matter_id)
         matter["calculations"] = store.list_calculations(conn, matter_id)
+        matter["deadlines"] = store.list_deadlines(conn, user["firm_id"], matter_id)
+        matter["tasks"] = store.list_tasks(conn, user["firm_id"], matter_id)
+        matter["reviews"] = ([] if user["role"] == "cliente" else
+                             store.list_reviews(conn, user["firm_id"], matter_id))
         return matter
     finally:
         conn.close()
@@ -361,5 +365,267 @@ def audit_log(user: dict = Depends(current_user)):
     conn = store.connect()
     try:
         return store.list_audit(conn, user["firm_id"])
+    finally:
+        conn.close()
+
+
+# --- Fase 2: plazos, tareas/checklists, cola de revisión, festivos --------
+# Permisos: abogado/equipo escriben; administracion lee plazos/tareas y
+# gestiona festivos; cliente solo ve plazos/tareas de sus expedientes y no
+# entra en la cola de revisión. Todo filtrado por firm_id (404 si es ajeno).
+
+class DismissalDeadlineRequest(BaseModel):
+    effects_date: date
+    papeleta_date: Optional[date] = None
+    conciliation_date: Optional[date] = None
+    confirmed: bool = False  # fechas confirmadas por humano; la IA no calcula
+
+
+class TaskRequest(BaseModel):
+    title: str
+    detail: str = ""
+    assignee_user_id: Optional[str] = None
+    assignee_role: str = "equipo"
+    due_date: Optional[date] = None
+
+
+class TaskPatch(BaseModel):
+    status: Optional[str] = None
+    assignee_user_id: Optional[str] = None
+    assignee_role: Optional[str] = None
+    due_date: Optional[date] = None
+
+
+class ChecklistRequest(BaseModel):
+    assignee_user_id: Optional[str] = None
+
+
+class ReviewRequest(BaseModel):
+    note: str = ""
+
+
+class ReviewDecision(BaseModel):
+    decision: str  # aprobada | devuelta
+    note: str = ""
+
+
+class HolidayRequest(BaseModel):
+    date: date
+    name: str
+    scope: str = "despacho"
+
+
+def _client_scope(user: dict):
+    return user.get("party_id") if user["role"] == "cliente" else None
+
+
+@router.get("/deadlines")
+def deadlines_list(user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        return store.list_deadlines(conn, user["firm_id"],
+                                    client_party_id=_client_scope(user))
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/deadlines/despido", status_code=201)
+def dismissal_deadline(matter_id: str, payload: DismissalDeadlineRequest,
+                       user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)
+    if not payload.confirmed:
+        raise HTTPException(422, "Confirma las fechas antes de calcular el plazo. "
+                                 "Las fechas las confirma una persona, no la IA.")
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        try:
+            deadline = store.upsert_dismissal_deadline(
+                conn, user["firm_id"], matter_id, user["id"], payload.effects_date,
+                payload.papeleta_date, payload.conciliation_date)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        store.add_activity(
+            conn, user["firm_id"], matter_id, user["id"], "plazo",
+            f"Plazo de caducidad calculado: demanda hasta {deadline['demanda_deadline']}",
+            "Fechas confirmadas por humano; motor determinista "
+            f"{deadline['rule_version']}. Pendiente de validación por el abogado.")
+        store.audit(conn, user["firm_id"], user["id"], "deadline", "matter",
+                    matter_id, deadline["demanda_deadline"])
+        conn.commit()
+        return deadline
+    finally:
+        conn.close()
+
+
+@router.get("/tasks")
+def tasks_list(mine: bool = False, user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        return store.list_tasks(
+            conn, user["firm_id"],
+            assignee_user_id=user["id"] if mine else None,
+            client_party_id=_client_scope(user))
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/tasks", status_code=201)
+def create_task(matter_id: str, payload: TaskRequest,
+                user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    if payload.assignee_role not in store.ROLES:
+        raise HTTPException(422, "Rol responsable no válido.")
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        task = store.create_task(
+            conn, user["firm_id"], matter_id, user["id"], payload.title.strip(),
+            payload.detail, payload.assignee_user_id, payload.assignee_role,
+            payload.due_date)
+        store.audit(conn, user["firm_id"], user["id"], "create", "task", task["id"])
+        conn.commit()
+        return task
+    finally:
+        conn.close()
+
+
+@router.patch("/tasks/{task_id}")
+def patch_task(task_id: str, payload: TaskPatch,
+               user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    if payload.status and payload.status not in store.TASK_STATUSES:
+        raise HTTPException(422, "Estado de tarea no válido.")
+    conn = store.connect()
+    try:
+        task = store.update_task(
+            conn, user["firm_id"], task_id, user["id"], status=payload.status,
+            assignee_user_id=payload.assignee_user_id,
+            assignee_role=payload.assignee_role, due_date=payload.due_date)
+        if not task:
+            raise HTTPException(404, "Tarea no encontrada.")
+        store.audit(conn, user["firm_id"], user["id"], "update", "task", task_id,
+                    payload.status or "")
+        conn.commit()
+        return task
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/tasks/checklist-despido", status_code=201)
+def dismissal_checklist(matter_id: str, payload: ChecklistRequest,
+                        user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        created = store.apply_dismissal_checklist(
+            conn, user["firm_id"], matter_id, user["id"], payload.assignee_user_id)
+        store.audit(conn, user["firm_id"], user["id"], "checklist", "matter",
+                    matter_id, f"{len(created)} tareas")
+        conn.commit()
+        return {"created": len(created), "tasks": created}
+    finally:
+        conn.close()
+
+
+@router.get("/reviews")
+def reviews_list(user: dict = Depends(current_user)):
+    _require(user, ("abogado", "equipo", "administracion"))
+    conn = store.connect()
+    try:
+        return store.list_reviews(conn, user["firm_id"])
+    finally:
+        conn.close()
+
+
+@router.post("/matters/{matter_id}/reviews", status_code=201)
+def request_review(matter_id: str, payload: ReviewRequest,
+                   user: dict = Depends(current_user)):
+    """El equipo marca listo para revisión; el expediente pasa a revisión."""
+    _require(user, WRITE_ROLES)
+    conn = store.connect()
+    try:
+        _visible_matter(conn, user, matter_id)
+        review = store.create_review(conn, user["firm_id"], matter_id,
+                                     user["id"], payload.note)
+        store.add_activity(conn, user["firm_id"], matter_id, user["id"], "revision",
+                           "Listo para revisión del abogado", payload.note)
+        store.audit(conn, user["firm_id"], user["id"], "review_request",
+                    "matter", matter_id)
+        conn.commit()
+        return review
+    finally:
+        conn.close()
+
+
+@router.post("/reviews/{review_id}/decision")
+def decide_review(review_id: str, payload: ReviewDecision,
+                  user: dict = Depends(current_user)):
+    """Solo el abogado aprueba o devuelve con nota."""
+    _require(user, ("abogado",))
+    if payload.decision not in ("aprobada", "devuelta"):
+        raise HTTPException(422, "Decisión no válida: aprobada o devuelta.")
+    if payload.decision == "devuelta" and not payload.note.strip():
+        raise HTTPException(422, "Devuelve con una nota para el equipo.")
+    conn = store.connect()
+    try:
+        review = store.decide_review(conn, user["firm_id"], review_id, user["id"],
+                                     payload.decision, payload.note)
+        if not review:
+            raise HTTPException(404, "Revisión no encontrada o ya decidida.")
+        store.add_activity(
+            conn, user["firm_id"], review["matter_id"], user["id"], "revision",
+            f"Revisión {payload.decision} por el abogado", payload.note)
+        store.audit(conn, user["firm_id"], user["id"], "review_decision",
+                    "matter", review["matter_id"], payload.decision)
+        conn.commit()
+        return review
+    finally:
+        conn.close()
+
+
+@router.get("/holidays")
+def holidays_list(user: dict = Depends(current_user)):
+    _require(user, ("abogado", "equipo", "administracion"))
+    conn = store.connect()
+    try:
+        holidays = store.list_holidays(conn, user["firm_id"])
+        conn.commit()
+        return {"note": "Semilla Sevilla/Andalucía/nacionales editable. "
+                        "Confirmar cada año contra BOJA/BOE.",
+                "holidays": holidays}
+    finally:
+        conn.close()
+
+
+@router.post("/holidays", status_code=201)
+def create_holiday(payload: HolidayRequest, user: dict = Depends(current_user)):
+    _require(user, ("abogado", "administracion"))
+    conn = store.connect()
+    try:
+        holiday = store.add_holiday(conn, user["firm_id"], payload.date,
+                                    payload.name.strip(), payload.scope)
+        store.audit(conn, user["firm_id"], user["id"], "create", "holiday",
+                    holiday["id"], str(payload.date))
+        conn.commit()
+        return holiday
+    except Exception:
+        conn.rollback()
+        raise HTTPException(422, "Festivo duplicado o no válido.")
+    finally:
+        conn.close()
+
+
+@router.delete("/holidays/{holiday_id}")
+def delete_holiday(holiday_id: str, user: dict = Depends(current_user)):
+    _require(user, ("abogado", "administracion"))
+    conn = store.connect()
+    try:
+        if not store.delete_holiday(conn, user["firm_id"], holiday_id):
+            raise HTTPException(404, "Festivo no encontrado.")
+        store.audit(conn, user["firm_id"], user["id"], "delete", "holiday", holiday_id)
+        conn.commit()
+        return {"ok": True}
     finally:
         conn.close()

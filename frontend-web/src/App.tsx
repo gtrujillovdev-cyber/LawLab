@@ -5,9 +5,10 @@ import Clients from './components/Clients';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import MatterDetail from './components/MatterDetail';
-import type { Dashboard as Dash, Matter, Party, User } from './types';
+import { DeadlineCalendar } from './components/Deadlines';
+import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'hoy' | 'tablero' | 'clientes' | 'expediente';
+type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'expediente';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -15,14 +16,16 @@ export default function App() {
   const [dash, setDash] = useState<Dash | null>(null);
   const [matters, setMatters] = useState<Matter[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
+  const [deadlines, setDeadlines] = useState<Deadline[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newClient, setNewClient] = useState('');
 
   const load = useCallback(async (current: User) => {
-    const [d, m] = await Promise.all([api.dashboard(), api.matters()]);
-    setDash(d); setMatters(m);
+    const [d, m, dl] = await Promise.all(
+      [api.dashboard(), api.matters(), api.deadlines()]);
+    setDash(d); setMatters(m); setDeadlines(dl);
     if (current.role !== 'cliente') setParties(await api.parties());
   }, []);
 
@@ -37,6 +40,19 @@ export default function App() {
   }
 
   const open = (id: string) => { setOpenId(id); setView('expediente'); };
+  const toggleTask = async (task: Task) => {
+    try {
+      await api.patchTask(task.id,
+        { status: task.status === 'hecha' ? 'pendiente' : 'hecha' });
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
+  };
+  const decideReview = async (review: Review, decision: string, note: string) => {
+    try {
+      await api.decideReview(review.id, decision, note);
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
+  };
   const refresh = () => load(user).catch((e) => setError(String(e)));
   const canWrite = user.role === 'abogado' || user.role === 'equipo';
 
@@ -59,7 +75,7 @@ export default function App() {
       </header>
 
       <nav className="main-nav">
-        {([['hoy', '🏠 Hoy'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes']] as const)
+        {([['hoy', '🏠 Hoy'], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes']] as const)
           .filter(([v]) => v !== 'clientes' || user.role !== 'cliente')
           .map(([v, label]) => (
             <button key={v} className={view === v ? 'nav active' : 'nav'}
@@ -72,8 +88,15 @@ export default function App() {
         {view === 'hoy' && (
           <>
             <h1>Hoy en el despacho</h1>
-            {dash ? <Dashboard data={dash} onOpen={open} />
+            {dash ? <Dashboard data={dash} user={user} onOpen={open}
+                onToggleTask={toggleTask} onDecideReview={decideReview} />
               : <p className="muted">Cargando…</p>}
+          </>
+        )}
+        {view === 'plazos' && (
+          <>
+            <h1>Calendario de plazos ({deadlines.length})</h1>
+            <DeadlineCalendar deadlines={deadlines} onOpen={open} />
           </>
         )}
         {view === 'tablero' && (
@@ -114,7 +137,7 @@ export default function App() {
         )}
       </main>
       <footer className="muted small">
-        LawLab fase 1 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
+        LawLab fase 2 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
       </footer>
     </div>
   );

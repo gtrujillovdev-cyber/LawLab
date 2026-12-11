@@ -113,3 +113,36 @@
   actuación, documento v1/v2, cálculo 27.055,48 €) con limpieza del smoke;
   backend reiniciado y web servida por Tailscale verificada 200. Sin commit
   ni push. Casos de Rafael sin abrir. Siguiente: fase 2 plazos y tareas.
+- Fase 2 (plazos, tareas y cola de revisión) ejecutada el 11 dic 2026 tras
+  autorización de Gabriel («hacerlo todo», OK expreso pese al aviso de
+  riesgo): motor determinista `backend-api/firm/deadlines.py` para la
+  caducidad del despido — 20 días hábiles desde la fecha de efectos
+  (ET art. 59.3, LRJS art. 103.1; sin sábados/domingos/festivos de la sede,
+  agosto y Navidad cuentan), suspensión por papeleta con reanudación al día
+  siguiente del acto o tras 15 días hábiles sin celebración (LRJS art. 65.1;
+  a los 30 días el trámite se tiene por cumplido, 65.2), semáforo
+  vencido/crítico/próximo/ok por días procesales restantes. Reglas
+  verificadas contra el texto consolidado del BOE ingerido; festivos semilla
+  Sevilla/Andalucía/nacionales 2026-2027 editables por despacho («confirmar
+  cada año»). Fechas de partida solo confirmadas por humano (API exige
+  `confirmed`); la IA no calcula plazos. **Pendiente de validación por
+  Rafael**: fecha de efectos vs. notificación, festivos de la sede concreta,
+  supuestos especiales (Administración art. 69 LRJS, abogado de oficio,
+  juzgado incompetente, empleador erróneo 103.2), umbrales del semáforo.
+  Tareas/checklists asignables por expediente y rol (plantilla documental de
+  triaje de despido, CASOS-REALES §5, 12 ítems, sin duplicar), cola de
+  revisión (equipo marca listo → expediente a revisión; abogado aprueba o
+  devuelve con nota → vuelve a estudio), permisos y aislamiento por despacho
+  en todo lo nuevo, seed demo ficticio con fechas relativas a hoy (3 plazos
+  en crítico/próximo/suspendido, checklist a medias, 1 revisión pendiente).
+  Frontend: inicio «hoy» con vencimientos, cola y mis tareas; vista
+  Calendario de plazos por meses con semáforo; pestaña «Plazos y tareas» en
+  el expediente; responsive móvil. Conocimiento jurídico (esqueleto):
+  `firm/knowledge.py` ingiere ET (129 artículos) y LRJS (321) desde el XML
+  consolidado del BOE a SQLite local separada (texto fuera del repo),
+  idempotente verificado (re-sync: 0 insertados/450 sin cambio) y búsqueda
+  citada básica por términos con tests sobre fixture local; sin embeddings
+  ni IA todavía. Verificación: pytest completo en verde, build web correcto,
+  smoke HTTP real (login, dashboard con 3 plazos, plazo 2027-01-13,
+  checklist 12, tarea hecha, revisión aprobada) con limpieza del smoke;
+  backend reiniciado, web por Tailscale 200. Sin commit ni push.

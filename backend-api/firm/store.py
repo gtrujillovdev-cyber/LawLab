@@ -103,6 +103,42 @@ CREATE TABLE IF NOT EXISTS audit_log (
     action TEXT NOT NULL, entity TEXT NOT NULL, entity_id TEXT DEFAULT '',
     detail TEXT DEFAULT '', created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS holidays (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL REFERENCES firms(id),
+    date TEXT NOT NULL, name TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'despacho',
+    source TEXT DEFAULT '', created_at TEXT NOT NULL,
+    UNIQUE (firm_id, date, name)
+);
+CREATE TABLE IF NOT EXISTS deadlines (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL, matter_id TEXT NOT NULL REFERENCES matters(id),
+    kind TEXT NOT NULL DEFAULT 'caducidad_despido',
+    effects_date TEXT NOT NULL, papeleta_date TEXT, conciliation_date TEXT,
+    confirmed INTEGER NOT NULL DEFAULT 0, confirmed_by TEXT, confirmed_at TEXT,
+    result_json TEXT NOT NULL, rule_version TEXT NOT NULL,
+    created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE (firm_id, matter_id, kind)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL, matter_id TEXT NOT NULL REFERENCES matters(id),
+    title TEXT NOT NULL, detail TEXT DEFAULT '',
+    assignee_user_id TEXT REFERENCES users(id), assignee_role TEXT DEFAULT 'equipo',
+    status TEXT NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente','hecha')),
+    due_date TEXT, source TEXT DEFAULT 'manual', created_by TEXT,
+    completed_by TEXT, completed_at TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reviews (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL, matter_id TEXT NOT NULL REFERENCES matters(id),
+    requested_by TEXT, note TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pendiente'
+        CHECK (status IN ('pendiente','aprobada','devuelta')),
+    decided_by TEXT, decision_note TEXT DEFAULT '',
+    created_at TEXT NOT NULL, decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_firm ON tasks(firm_id, status, due_date);
+CREATE INDEX IF NOT EXISTS idx_reviews_firm ON reviews(firm_id, status);
+CREATE INDEX IF NOT EXISTS idx_deadlines_firm ON deadlines(firm_id, matter_id);
 CREATE INDEX IF NOT EXISTS idx_matters_firm ON matters(firm_id, status);
 CREATE INDEX IF NOT EXISTS idx_activities_matter ON activities(matter_id, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_audit_firm ON audit_log(firm_id, created_at);
@@ -403,7 +439,8 @@ def list_audit(conn, firm_id: str, limit: int = 50) -> list:
         " ORDER BY a.created_at DESC LIMIT ?", (firm_id, limit)))
 
 
-def dashboard(conn, firm_id: str, client_party_id: Optional[str] = None) -> dict:
+def dashboard(conn, firm_id: str, client_party_id: Optional[str] = None,
+              user_id: Optional[str] = None) -> dict:
     matters = list_matters(conn, firm_id, client_party_id)
     by_status = {status: 0 for status in MATTER_STATUSES}
     for matter in matters:
@@ -413,9 +450,280 @@ def dashboard(conn, firm_id: str, client_party_id: Optional[str] = None) -> dict
         "total_matters": len(matters),
         "waiting_review": [m for m in matters if m["status"] == "revision"],
         "recent_matters": matters[:6],
+        "upcoming_deadlines": list_deadlines(conn, firm_id,
+                                             client_party_id=client_party_id)[:10],
+        "pending_tasks": list_tasks(conn, firm_id,
+                                    client_party_id=client_party_id,
+                                    only_pending=True)[:10],
+        "my_pending_tasks": (list_tasks(conn, firm_id, assignee_user_id=user_id,
+                                        only_pending=True)[:10] if user_id else []),
+        "review_queue": ([] if client_party_id else
+                         list_reviews(conn, firm_id, only_pending=True)),
+        "holidays_note": "Festivos semilla Sevilla/Andalucía: confirmar cada año.",
         "recent_activity": _rows(conn.execute(
             "SELECT a.*, m.reference, m.title AS matter_title, u.name AS user_name"
             " FROM activities a JOIN matters m ON m.id=a.matter_id"
             " LEFT JOIN users u ON u.id=a.user_id WHERE a.firm_id=?"
             " ORDER BY a.created_at DESC LIMIT 8", (firm_id,))),
     }
+
+
+# --- Fase 2: festivos, plazos, tareas/checklists, cola de revisión --------
+from datetime import date as _date  # noqa: E402
+
+from . import deadlines as _deadlines  # noqa: E402
+
+TASK_STATUSES = ("pendiente", "hecha")
+REVIEW_STATUSES = ("pendiente", "aprobada", "devuelta")
+
+# Checklist documental de triaje de despido (docs/CASOS-REALES-ESTRUCTURA.md §5).
+DISMISSAL_CHECKLIST = [
+    "Carta(s) de despido y justificante de recepción; alegaciones previas si las hubo",
+    "Contrato(s), incluida etapa ETT/sucesión, y vida laboral",
+    "Nóminas recientes y del periodo reclamado; convenio colectivo aplicable",
+    "Finiquito/liquidación, justificantes de pago, dietas y variables",
+    "Partes de baja/alta médica y de accidente; informes de mutua/prevención",
+    "Acreditación de representación de los trabajadores, si aplica",
+    "Papeleta de conciliación y acta/resultado",
+    "Expediente disciplinario/audiencia previa, si la empresa lo tramitó",
+    "Denuncia e informe/resolución de la Inspección de Trabajo, si existe",
+    "Decreto de admisión y señalamiento; requerimientos judiciales",
+    "Testigos: identidad y qué hecho acredita cada uno",
+    "Confirmar con el abogado: fecha de efectos y plazo de caducidad (20 días hábiles)",
+]
+
+
+def ensure_seed_holidays(conn, firm_id: str) -> int:
+    """Semilla Sevilla/Andalucía editable por despacho. Idempotente."""
+    created = 0
+    for h in _deadlines.SEED_HOLIDAYS:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO holidays (id,firm_id,date,name,scope,source,created_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (_id(), firm_id, h["date"], h["name"], h["scope"], h["source"], _now()))
+        created += cur.rowcount
+    return created
+
+
+def list_holidays(conn, firm_id: str) -> list:
+    ensure_seed_holidays(conn, firm_id)
+    return _rows(conn.execute(
+        "SELECT * FROM holidays WHERE firm_id=? ORDER BY date", (firm_id,)))
+
+
+def add_holiday(conn, firm_id, day, name, scope="despacho", source="Manual") -> dict:
+    holiday = {"id": _id(), "firm_id": firm_id, "date": str(day), "name": name,
+               "scope": scope, "source": source, "created_at": _now()}
+    conn.execute("INSERT INTO holidays VALUES (:id,:firm_id,:date,:name,:scope,"
+                 ":source,:created_at)", holiday)
+    return holiday
+
+
+def delete_holiday(conn, firm_id: str, holiday_id: str) -> bool:
+    cur = conn.execute("DELETE FROM holidays WHERE firm_id=? AND id=?",
+                       (firm_id, holiday_id))
+    return cur.rowcount > 0
+
+
+def _deadline_dict(conn, row: dict) -> dict:
+    """Recalcula semáforo/estado a hoy con los festivos actuales del despacho."""
+    holidays = list_holidays(conn, row["firm_id"])
+    result = _deadlines.compute_dismissal_deadline(
+        _date.fromisoformat(row["effects_date"]),
+        _date.fromisoformat(row["papeleta_date"]) if row["papeleta_date"] else None,
+        _date.fromisoformat(row["conciliation_date"]) if row["conciliation_date"] else None,
+        holidays=holidays)
+    row["result"] = result
+    row["semaphore"] = result["semaphore"]
+    row["demanda_deadline"] = result["demanda_deadline"]
+    row["papeleta_deadline"] = result["papeleta_deadline"]
+    row["state"] = result["state"]
+    return row
+
+
+def upsert_dismissal_deadline(conn, firm_id, matter_id, user_id, effects_date,
+                              papeleta_date=None, conciliation_date=None) -> dict:
+    """Un plazo de caducidad por expediente; fechas confirmadas por humano."""
+    holidays = list_holidays(conn, firm_id)
+    result = _deadlines.compute_dismissal_deadline(
+        effects_date, papeleta_date, conciliation_date, holidays=holidays)
+    now = _now()
+    existing = _one(conn.execute(
+        "SELECT * FROM deadlines WHERE firm_id=? AND matter_id=? AND kind='caducidad_despido'",
+        (firm_id, matter_id)))
+    values = (str(effects_date), str(papeleta_date) if papeleta_date else None,
+              str(conciliation_date) if conciliation_date else None,
+              user_id, now, json.dumps(result), _deadlines.RULE_VERSION)
+    if existing:
+        conn.execute(
+            "UPDATE deadlines SET effects_date=?,papeleta_date=?,conciliation_date=?,"
+            "confirmed=1,confirmed_by=?,confirmed_at=?,result_json=?,rule_version=?,"
+            "updated_at=? WHERE id=?", values + (now, existing["id"]))
+        deadline_id = existing["id"]
+    else:
+        deadline_id = _id()
+        conn.execute(
+            "INSERT INTO deadlines (id,firm_id,matter_id,kind,effects_date,papeleta_date,"
+            "conciliation_date,confirmed,confirmed_by,confirmed_at,result_json,"
+            "rule_version,created_by,created_at,updated_at)"
+            " VALUES (?,?,?,'caducidad_despido',?,?,?,1,?,?,?,?,?,?,?)",
+            (deadline_id, firm_id, matter_id) + values[:3] + values[3:] +
+            (user_id, now, now))
+    row = _one(conn.execute("SELECT * FROM deadlines WHERE id=?", (deadline_id,)))
+    row.pop("result_json", None)
+    return _deadline_dict(conn, row)
+
+
+_DEADLINE_SELECT = """
+SELECT d.*, m.reference, m.title AS matter_title, m.client_party_id
+FROM deadlines d JOIN matters m ON m.id=d.matter_id
+"""
+
+
+def list_deadlines(conn, firm_id: str, matter_id: Optional[str] = None,
+                   client_party_id: Optional[str] = None) -> list:
+    sql, args = _DEADLINE_SELECT + " WHERE d.firm_id=?", [firm_id]
+    if matter_id:
+        sql += " AND d.matter_id=?"; args.append(matter_id)
+    if client_party_id:
+        sql += " AND m.client_party_id=?"; args.append(client_party_id)
+    rows = _rows(conn.execute(sql, args))
+    for row in rows:
+        row.pop("result_json", None)
+        _deadline_dict(conn, row)
+    rows.sort(key=lambda r: (r["demanda_deadline"], r["reference"]))
+    return rows
+
+
+def create_task(conn, firm_id, matter_id, user_id, title, detail="",
+                assignee_user_id=None, assignee_role="equipo", due_date=None,
+                source="manual") -> dict:
+    now = _now()
+    task = {"id": _id(), "firm_id": firm_id, "matter_id": matter_id,
+            "title": title, "detail": detail,
+            "assignee_user_id": assignee_user_id, "assignee_role": assignee_role,
+            "status": "pendiente", "due_date": str(due_date) if due_date else None,
+            "source": source, "created_by": user_id, "completed_by": None,
+            "completed_at": None, "created_at": now, "updated_at": now}
+    conn.execute(
+        "INSERT INTO tasks VALUES (:id,:firm_id,:matter_id,:title,:detail,"
+        ":assignee_user_id,:assignee_role,:status,:due_date,:source,:created_by,"
+        ":completed_by,:completed_at,:created_at,:updated_at)", task)
+    return get_task(conn, firm_id, task["id"])
+
+
+_TASK_SELECT = """
+SELECT t.*, m.reference, m.title AS matter_title, m.client_party_id,
+       au.name AS assignee_name
+FROM tasks t JOIN matters m ON m.id=t.matter_id
+LEFT JOIN users au ON au.id=t.assignee_user_id
+"""
+
+
+def get_task(conn, firm_id: str, task_id: str) -> Optional[dict]:
+    return _one(conn.execute(_TASK_SELECT + " WHERE t.firm_id=? AND t.id=?",
+                             (firm_id, task_id)))
+
+
+def list_tasks(conn, firm_id: str, matter_id: Optional[str] = None,
+               assignee_user_id: Optional[str] = None,
+               client_party_id: Optional[str] = None,
+               only_pending: bool = False) -> list:
+    sql, args = _TASK_SELECT + " WHERE t.firm_id=?", [firm_id]
+    if matter_id:
+        sql += " AND t.matter_id=?"; args.append(matter_id)
+    if assignee_user_id:
+        sql += " AND t.assignee_user_id=?"; args.append(assignee_user_id)
+    if client_party_id:
+        sql += " AND m.client_party_id=?"; args.append(client_party_id)
+    if only_pending:
+        sql += " AND t.status='pendiente'"
+    return _rows(conn.execute(
+        sql + " ORDER BY (t.status='hecha'), t.due_date IS NULL, t.due_date,"
+              " t.created_at", args))
+
+
+def update_task(conn, firm_id, task_id, user_id, status=None,
+                assignee_user_id=None, assignee_role=None, due_date=None) -> Optional[dict]:
+    task = get_task(conn, firm_id, task_id)
+    if not task:
+        return None
+    now = _now()
+    if status is not None:
+        conn.execute(
+            "UPDATE tasks SET status=?,completed_by=?,completed_at=?,updated_at=?"
+            " WHERE firm_id=? AND id=?",
+            (status, user_id if status == "hecha" else None,
+             now if status == "hecha" else None, now, firm_id, task_id))
+    for field, value in (("assignee_user_id", assignee_user_id),
+                         ("assignee_role", assignee_role), ("due_date", due_date)):
+        if value is not None:
+            conn.execute(f"UPDATE tasks SET {field}=?,updated_at=? WHERE firm_id=? AND id=?",
+                         (str(value), now, firm_id, task_id))
+    return get_task(conn, firm_id, task_id)
+
+
+def apply_dismissal_checklist(conn, firm_id, matter_id, user_id,
+                              assignee_user_id=None) -> list:
+    """Plantilla §5: no duplica ítems ya presentes en el expediente."""
+    existing = {t["title"] for t in list_tasks(conn, firm_id, matter_id)}
+    created = []
+    for item in DISMISSAL_CHECKLIST:
+        if item not in existing:
+            created.append(create_task(
+                conn, firm_id, matter_id, user_id, item,
+                assignee_user_id=assignee_user_id, assignee_role="equipo",
+                source="checklist_despido"))
+    return created
+
+
+def create_review(conn, firm_id, matter_id, user_id, note="") -> dict:
+    now = _now()
+    review = {"id": _id(), "firm_id": firm_id, "matter_id": matter_id,
+              "requested_by": user_id, "note": note, "status": "pendiente",
+              "decided_by": None, "decision_note": "", "created_at": now,
+              "decided_at": None}
+    conn.execute("INSERT INTO reviews VALUES (:id,:firm_id,:matter_id,"
+                 ":requested_by,:note,:status,:decided_by,:decision_note,"
+                 ":created_at,:decided_at)", review)
+    conn.execute("UPDATE matters SET status='revision',updated_at=? WHERE id=?",
+                 (now, matter_id))
+    return get_review(conn, firm_id, review["id"])
+
+
+_REVIEW_SELECT = """
+SELECT r.*, m.reference, m.title AS matter_title, m.status AS matter_status,
+       ru.name AS requested_by_name, du.name AS decided_by_name
+FROM reviews r JOIN matters m ON m.id=r.matter_id
+LEFT JOIN users ru ON ru.id=r.requested_by
+LEFT JOIN users du ON du.id=r.decided_by
+"""
+
+
+def get_review(conn, firm_id: str, review_id: str) -> Optional[dict]:
+    return _one(conn.execute(_REVIEW_SELECT + " WHERE r.firm_id=? AND r.id=?",
+                             (firm_id, review_id)))
+
+
+def list_reviews(conn, firm_id: str, matter_id: Optional[str] = None,
+                 only_pending: bool = False) -> list:
+    sql, args = _REVIEW_SELECT + " WHERE r.firm_id=?", [firm_id]
+    if matter_id:
+        sql += " AND r.matter_id=?"; args.append(matter_id)
+    if only_pending:
+        sql += " AND r.status='pendiente'"
+    return _rows(conn.execute(sql + " ORDER BY r.created_at DESC", args))
+
+
+def decide_review(conn, firm_id, review_id, user_id, decision, note="") -> Optional[dict]:
+    review = get_review(conn, firm_id, review_id)
+    if not review or review["status"] != "pendiente":
+        return None
+    now = _now()
+    conn.execute(
+        "UPDATE reviews SET status=?,decided_by=?,decision_note=?,decided_at=?"
+        " WHERE firm_id=? AND id=?", (decision, user_id, note, now, firm_id, review_id))
+    if decision == "devuelta":
+        conn.execute("UPDATE matters SET status='estudio',updated_at=? WHERE id=?",
+                     (now, review["matter_id"]))
+    return get_review(conn, firm_id, review_id)
