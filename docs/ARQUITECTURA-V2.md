@@ -149,3 +149,9 @@ los endpoints históricos de chat/drafting sueltos y el RAG sin versionar.
 Cada fase entra solo si la anterior la usa Rafael en casos reales.
 
 - Fase 3: asistente citado (BOE + jurisprudencia CENDOJ verificada) commiteada en local; manual de Rafa ingerido como conocimiento interno citado por página fuera del repo (11 dic 2026).
+
+- Triaje de entrada (11 dic 2026): primera instancia antes del abogado —
+  relato del cliente nuevo, clasificación y banderas por reglas, plazo
+  potencial determinista, legislación citada BOE+manual, ficha en cola de
+  revisión y conversión a expediente con tareas. Al cliente, sin consejo
+  jurídico: acuse, documentos y próximos pasos.

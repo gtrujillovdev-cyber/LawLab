@@ -9,9 +9,10 @@ import { AssistantPanel, LegislationSearch } from './components/Assistant';
 import { DeadlineCalendar } from './components/Deadlines';
 import { ClientPortal, Inbox } from './components/Communications';
 import Reports from './components/Reports';
+import TriageView from './components/Triage';
 import type { Dashboard as Dash, Deadline, Matter, Party, Review, Task, User } from './types';
 
-type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes';
+type View = 'hoy' | 'plazos' | 'tablero' | 'clientes' | 'legislacion' | 'expediente' | 'mensajes' | 'portal' | 'informes' | 'triaje';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -78,9 +79,9 @@ export default function App() {
       </header>
 
       <nav className="main-nav">
-        {([['portal', '🏠 Mi portal'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación'], ['informes', '📊 Informes']] as const)
+        {([['portal', '🏠 Mi portal'], ['triaje', '🧭 Triaje'], ['hoy', '🏠 Hoy'], ['mensajes', `💬 Mensajes${dash?.unread_count ? ` (${dash.unread_count})` : ''}`], ['plazos', '🚦 Plazos'], ['tablero', '🗂️ Tablero'], ['clientes', '🧑 Clientes'], ['legislacion', '🔎 Legislación'], ['informes', '📊 Informes']] as const)
           .filter(([v]) => user.role === 'cliente'
-            ? (v === 'portal' || v === 'mensajes')
+            ? (v === 'portal' || v === 'mensajes' || v === 'triaje')
             : v !== 'portal')
           .map(([v, label]) => (
             <button key={v} className={view === v ? 'nav active' : 'nav'}
@@ -94,6 +95,10 @@ export default function App() {
           <><h1>Mi portal</h1>
           <ClientPortal matters={matters} user={user} onOpen={open}
             unread={dash?.unread_count ?? 0} /></>
+        )}
+        {view === 'triaje' && (
+          <><h1>Triaje de entrada</h1>
+          <TriageView user={user} onOpen={open} onChanged={refresh} /></>
         )}
         {view === 'mensajes' && (
           <><h1>Comunicaciones{dash?.unread_count ? ` (${dash.unread_count} sin leer)` : ''}</h1>
@@ -161,7 +166,7 @@ export default function App() {
         )}
       </main>
       <footer className="muted small">
-        LawLab fase 5 · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
+        LawLab triaje de entrada · datos de demostración ficticios · la IA prepara, el abogado decide y firma.
       </footer>
     </div>
   );

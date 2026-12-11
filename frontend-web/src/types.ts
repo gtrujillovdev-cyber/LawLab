@@ -186,3 +186,25 @@ export interface FirmReport {
   fees: { entries: number; minutes_total: number;
           amount_cents_by_status: Record<string, number> };
 }
+
+// --- Triaje de entrada ---
+export interface TriageAnalysis {
+  category: string; category_label: string; urgency: string;
+  classification: { confidence: string; scores: Record<string, number> };
+  flags: { key: string; label: string; evidence: string[] }[];
+  facts: { company: string | null; event_date: string | null;
+           chronology_proposed: { date: string; event: string }[] };
+  deadline_potential: { demanda_deadline: string; papeleta_deadline: string;
+    semaphore: { level: string }; warnings: string[]; confirmed: boolean } | null;
+  missing_documents: string[]; next_questions: string[];
+  legal: { status: string; claims: { text: string; citation: string;
+           source_url: string; source_type: string }[] };
+  summary: string; draft_reply: string; client_ack: string; review_notice: string;
+}
+export interface Triage {
+  id: string; status: string; matter_id: string | null;
+  reference?: string; matter_title?: string; client_name?: string | null;
+  category?: string; urgency?: string; created_at: string;
+  analysis?: TriageAnalysis; client_ack?: string;
+  missing_documents?: string[]; next_steps?: string[];
+}

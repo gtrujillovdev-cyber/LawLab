@@ -9,31 +9,39 @@ Usuarios: `abogado@demo.lawlab`, `equipo@demo.lawlab`, `cliente@demo.lawlab`
 
 ## Guion de 10 minutos
 
-1. **Hoy en el despacho (1 min).** Semáforos por estado, cola de revisión,
+1. **Triaje de entrada (2 min).** Cliente nuevo con una pregunta: entra el
+   relato (portal o equipo) y LawLab clasifica la materia, detecta banderas
+   de nulidad (baja, embarazo, representación…), calcula el plazo potencial
+   de caducidad, pide los documentos que faltan y deja la ficha citada
+   (BOE + manual) en tu cola de revisión. Al cliente solo acuse y documentos
+   pedidos, sin valoración jurídica. Decir: «La primera instancia tediosa
+   la hace LawLab; tú revisas la ficha y decides». Convertir en expediente
+   asignado genera las tareas.
+2. **Hoy en el despacho (1 min).** Semáforos por estado, cola de revisión,
    plazos y mensajes sin leer. Decir: «Esto es lo primero que verías cada
    mañana: qué vence, qué espera tu revisión y qué te ha mandado el cliente».
-2. **Tablero kanban (1 min).** 6 expedientes ficticios en intake → estudio →
+3. **Tablero kanban (1 min).** 6 expedientes ficticios en intake → estudio →
    revisión → conciliación → demanda → cerrado. Preguntar si esos estados
    son los suyos o sobra/falta alguno.
-3. **Expediente y cronología (2 min).** Abrir el de revisión: resumen,
+4. **Expediente y cronología (2 min).** Abrir el de revisión: resumen,
    actuaciones en orden, documentos versionados. Decir: «Nada se sobrescribe;
    cada versión y cada cambio queda auditado con quién lo hizo».
-4. **Plazos, tareas y revisión (2 min).** Plazo de caducidad calculado por
+5. **Plazos, tareas y revisión (2 min).** Plazo de caducidad calculado por
    reglas (no por IA), calendario, tareas con checklist de triaje y cola
    equipo → abogado. Decir: «El equipo prepara; tú apruebas. Los plazos los
    calcula código con tests, pero las reglas las tienes que validar tú».
-5. **Cálculo confirmado (1 min).** Indemnización desglosada solo tras
+6. **Cálculo confirmado (1 min).** Indemnización desglosada solo tras
    confirmar fecha de inicio, despido y salario. Decir: «Sin tu confirmación
    no hay cifras; la IA propone datos, tú los validas».
-6. **Asistente citado (2 min).** Pregunta de despido: responde citando
+7. **Asistente citado (2 min).** Pregunta de despido: responde citando
    artículo del BOE, página del manual del despacho y jurisprudencia del
    CENDOJ verificada (órgano, fecha, ROJ/ECLI, enlace). Decir: «Si no hay
    fuente, lo dice. No cita sentencias de memoria y la firmeza solo se
    afirma si la ficha la acredita».
-7. **Portal cliente y mensajes (1 min).** Entrar como cliente: ve solo su
+8. **Portal cliente y mensajes (1 min).** Entrar como cliente: ve solo su
    caso, documentos que faltan, sube el documento pedido y escribe al
    despacho. Sin notas internas ni cálculos.
-8. **Informes (30 s).** Carga por estado/responsable, plazos próximos,
+9. **Informes (30 s).** Carga por estado/responsable, plazos próximos,
    tiempos del caso y exportación. Cerrar: «¿Qué te sobra, qué te falta y
    qué necesitarías para probarlo con un caso real tuyo?».
 

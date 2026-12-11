@@ -175,6 +175,19 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_documents_matter ON matter_documents(firm_id, matter_id);
 CREATE INDEX IF NOT EXISTS idx_versions_doc ON document_versions(document_id, version);
 CREATE INDEX IF NOT EXISTS idx_fees_firm ON fee_entries(firm_id, matter_id, status);
+CREATE TABLE IF NOT EXISTS triages (
+    id TEXT PRIMARY KEY, firm_id TEXT NOT NULL REFERENCES firms(id),
+    matter_id TEXT REFERENCES matters(id),
+    client_party_id TEXT REFERENCES parties(id), created_by TEXT,
+    source TEXT NOT NULL DEFAULT 'equipo',
+    status TEXT NOT NULL DEFAULT 'pendiente_revision'
+        CHECK (status IN ('pendiente_revision','aprobado','rechazado','convertido')),
+    category TEXT NOT NULL DEFAULT 'otro', urgency TEXT NOT NULL DEFAULT 'media',
+    input_json TEXT NOT NULL DEFAULT '{}', analysis_json TEXT NOT NULL DEFAULT '{}',
+    decision_note TEXT DEFAULT '', decided_by TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_triages_firm ON triages(firm_id, status, urgency);
 """
 
 
@@ -1004,3 +1017,79 @@ def firm_report(conn, firm_id: str) -> dict:
                 for st in FEE_STATUSES},
         },
     }
+
+
+# --- Triaje de entrada ----------------------------------------------------
+# Ficha interna por consulta nueva; el cliente nunca ve el análisis.
+
+def create_triage(conn, firm_id, matter_id, client_party_id, created_by,
+                  source, input_data, analysis) -> dict:
+    now = _now()
+    row = {"id": _id(), "firm_id": firm_id, "matter_id": matter_id,
+           "client_party_id": client_party_id, "created_by": created_by,
+           "source": source, "status": "pendiente_revision",
+           "category": analysis.get("category", "otro"),
+           "urgency": analysis.get("urgency", "media"),
+           "input_json": json.dumps(input_data, ensure_ascii=False),
+           "analysis_json": json.dumps(analysis, ensure_ascii=False),
+           "decision_note": "", "decided_by": None,
+           "created_at": now, "updated_at": now}
+    conn.execute(
+        "INSERT INTO triages VALUES (:id,:firm_id,:matter_id,:client_party_id,"
+        ":created_by,:source,:status,:category,:urgency,:input_json,"
+        ":analysis_json,:decision_note,:decided_by,:created_at,:updated_at)", row)
+    return get_triage(conn, firm_id, row["id"])
+
+
+_TRIAGE_SELECT = """
+SELECT t.*, m.reference, m.title AS matter_title, m.status AS matter_status,
+       cp.name AS client_name, cu.name AS created_by_name
+FROM triages t
+LEFT JOIN matters m ON m.id=t.matter_id
+LEFT JOIN parties cp ON cp.id=t.client_party_id
+LEFT JOIN users cu ON cu.id=t.created_by
+"""
+
+
+def _triage_dict(row):
+    if not row:
+        return None
+    row["input"] = json.loads(row.pop("input_json") or "{}")
+    row["analysis"] = json.loads(row.pop("analysis_json") or "{}")
+    return row
+
+
+def get_triage(conn, firm_id, triage_id):
+    return _triage_dict(_one(conn.execute(
+        _TRIAGE_SELECT + " WHERE t.firm_id=? AND t.id=?", (firm_id, triage_id))))
+
+
+def list_triages(conn, firm_id, status=None, client_party_id=None):
+    sql, args = _TRIAGE_SELECT + " WHERE t.firm_id=?", [firm_id]
+    if status:
+        sql += " AND t.status=?"; args.append(status)
+    if client_party_id:
+        sql += " AND t.client_party_id=?"; args.append(client_party_id)
+    rows = _rows(conn.execute(
+        sql + " ORDER BY CASE t.urgency WHEN 'critica' THEN 0 WHEN 'alta' "
+              "THEN 1 WHEN 'media' THEN 2 ELSE 3 END, t.created_at DESC", args))
+    return [_triage_dict(r) for r in rows]
+
+
+def decide_triage(conn, firm_id, triage_id, user_id, status, note="",
+                  analysis=None):
+    triage = get_triage(conn, firm_id, triage_id)
+    if not triage:
+        return None
+    now = _now()
+    if analysis is not None:
+        conn.execute(
+            "UPDATE triages SET analysis_json=?,category=?,urgency=?,"
+            "updated_at=? WHERE firm_id=? AND id=?",
+            (json.dumps(analysis, ensure_ascii=False),
+             analysis.get("category", triage["category"]),
+             analysis.get("urgency", triage["urgency"]), now, firm_id, triage_id))
+    conn.execute(
+        "UPDATE triages SET status=?,decision_note=?,decided_by=?,updated_at=? "
+        "WHERE firm_id=? AND id=?", (status, note, user_id, now, firm_id, triage_id))
+    return get_triage(conn, firm_id, triage_id)

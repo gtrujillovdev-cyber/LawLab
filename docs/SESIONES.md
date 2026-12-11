@@ -220,3 +220,26 @@
   Mac con restore probado periódicamente, alta de despachos con invitación
   y verificación, límites de uso, observabilidad y validación de Rafael.
   No se montó Postgres para no cargar el m4.
+
+## 11 dic 2026 — Triaje de entrada (primera instancia antes del abogado)
+- Operativa cliente nuevo: relato libre + datos mínimos desde portal cliente
+  o equipo (POST /api/v2/triage) crea expediente en intake y ficha interna
+  en cola de revisión. Motor por reglas (firm/triage.py, sin LLM):
+  clasifica materia (despido/cantidad/incapacidad/modificación/
+  acoso-igualdad/convenio/otro), urgencia, banderas de nulidad (embarazo,
+  baja IT, representación, discriminación, garantía de indemnidad, cesión
+  ilegal, salarios impagados, discapacidad), hechos/cronología propuestos,
+  documentos que faltan por materia y preguntas siguientes.
+- Plazo potencial determinista de caducidad (20 días hábiles) sobre fecha
+  propuesta sin confirmar, con aviso de validación; no sustituye al plazo
+  confirmado del expediente.
+- Legislación citada en la ficha: artículos BOE ET/LRJS + manual interno por
+  página; sin fuente, «sin fuente suficiente». Al cliente solo acuse,
+  documentos pedidos y próximos pasos (sin análisis interno ni consejo).
+- Abogado/equipo: cola y ficha gráfica, aprobar/editar/rechazar y convertir
+  en expediente asignado en estudio con tareas (documentos y preguntas).
+  Aislamiento por tenant y permisos probados.
+- Verificación: 54 tests en verde (2 nuevos), build correcto, smoke real
+  ficticio despido en baja por Tailscale (cliente sin análisis; abogado con
+  banderas baja_it+salarios_impagados, plazo potencial y citas ET 54/59,
+  LRJS 65 y manual págs. 6/7/10/14). Guion demo con triaje como paso 1.

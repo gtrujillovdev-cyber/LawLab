@@ -1119,3 +1119,204 @@ def create_firm_platform(payload: FirmCreateRequest,
                 ("id", "email", "name", "role")}}
     finally:
         conn.close()
+
+
+# --- Triaje de entrada ----------------------------------------------------
+# Cliente nuevo con una pregunta -> ficha interna citada para revisión.
+# Al cliente: solo acuse, documentos pedidos y próximos pasos.
+
+from . import triage as _triage
+
+
+class TriageRequest(BaseModel):
+    narrative: str
+    category: str = ""
+    company: str = ""
+    client_name: str = ""
+    client_party_id: Optional[str] = None
+    event_date: Optional[str] = None
+    start_date: Optional[str] = None
+    monthly_salary: Optional[float] = None
+    available_documents: List[str] = Field(default_factory=list)
+
+
+class TriageDecision(BaseModel):
+    decision: str  # aprobar | rechazar | convertir
+    note: str = ""
+    responsible_user_id: Optional[str] = None
+    edits: dict = Field(default_factory=dict)
+
+
+def _triage_citations(firm_id, analysis):
+    legislation, internal, seen = [], [], set()
+    kconn = _knowledge.connect()
+    try:
+        for query in analysis.get("legal_queries", []):
+            for hit in _knowledge.search(kconn, query, limit=2):
+                if hit["citation"] not in seen:
+                    seen.add(hit["citation"]); legislation.append(hit)
+            for hit in _assistant.search_internal(kconn, firm_id, query, limit=2):
+                if hit["citation"] not in seen:
+                    seen.add(hit["citation"]); internal.append(hit)
+    finally:
+        kconn.close()
+    claims = [{"text": f"Fuente recuperada para el triaje de "
+                       f"{analysis['category_label'].lower()}: {h['title']}",
+               "citation": h["citation"], "source_url": h.get("source_url", ""),
+               "source_type": h["source_type"]}
+              for h in legislation[:6] + internal[:4]]
+    return {"legislation": legislation[:6], "internal": internal[:4],
+            "claims": claims,
+            "status": "citado" if claims else "sin fuente suficiente"}
+
+
+def _safe_triage(row):
+    analysis = row.get("analysis") or {}
+    return {"id": row["id"], "status": row["status"],
+            "matter_id": row.get("matter_id"), "reference": row.get("reference"),
+            "matter_title": row.get("matter_title"),
+            "client_ack": analysis.get("client_ack", ""),
+            "missing_documents": analysis.get("missing_documents", []),
+            "next_steps": ["El despacho revisará su consulta.",
+                           "Suba la documentación pedida en su portal.",
+                           "Le escribiremos por mensajes de su expediente."],
+            "created_at": row["created_at"]}
+
+
+@router.post("/triage", status_code=201)
+def create_triage(payload: TriageRequest, user: dict = Depends(current_user)):
+    if len(payload.narrative.strip()) < 20:
+        raise HTTPException(422, "Cuéntenos qué ha pasado (mín. 20 caracteres).")
+    conn = store.connect()
+    try:
+        store.ensure_seed_holidays(conn, user["firm_id"])
+        holidays = store.list_holidays(conn, user["firm_id"])
+        data = payload.model_dump()
+        analysis = _triage.analyze(payload.narrative.strip(), data,
+                                   holidays=holidays)
+        analysis["legal"] = _triage_citations(user["firm_id"], analysis)
+        if user["role"] == "cliente":
+            client_party_id = user.get("party_id")
+            source = "portal_cliente"
+            if not client_party_id:
+                raise HTTPException(422, "Su usuario no está vinculado a un cliente.")
+        else:
+            _require(user, WRITE_ROLES + ("administracion",))
+            source = "equipo"
+            client_party_id = payload.client_party_id
+            if client_party_id and not store.get_party(
+                    conn, user["firm_id"], client_party_id):
+                raise HTTPException(422, "Cliente no encontrado en tu despacho.")
+            if not client_party_id and payload.client_name.strip():
+                client_party_id = store.create_party(
+                    conn, user["firm_id"], "cliente",
+                    payload.client_name.strip())["id"]
+        opposing_id = None
+        if payload.company.strip():
+            opposing_id = store.create_party(
+                conn, user["firm_id"], "contraria", payload.company.strip())["id"]
+        title = f"Triaje: {analysis['category_label']}"
+        matter = store.create_matter(
+            conn, user["firm_id"], title, analysis["matter_type"], "intake",
+            client_party_id, opposing_id, None,
+            "Consulta nueva en triaje; análisis interno pendiente de revisión.")
+        row = store.create_triage(conn, user["firm_id"], matter["id"],
+                                  client_party_id, user["id"], source,
+                                  data, analysis)
+        store.add_activity(conn, user["firm_id"], matter["id"], user["id"],
+                           "triaje", "Consulta recibida y triada",
+                           f"{analysis['category_label']} · urgencia "
+                           f"{analysis['urgency']} · {analysis['legal']['status']}")
+        for doc in analysis["missing_documents"]:
+            store.create_document_request(conn, user["firm_id"], matter["id"],
+                                          user["id"], doc,
+                                          "Pedida en el triaje de entrada")
+        store.create_task(conn, user["firm_id"], matter["id"], user["id"],
+                          "Revisar ficha de triaje y responder al cliente",
+                          analysis["summary"], assignee_role="abogado",
+                          source="triaje")
+        store.audit(conn, user["firm_id"], user["id"], "triage_create",
+                    "triage", row["id"],
+                    f"{analysis['category']}/{analysis['urgency']}/{source}")
+        conn.commit()
+        return _safe_triage(row) if user["role"] == "cliente" else row
+    finally:
+        conn.close()
+
+
+@router.get("/triage")
+def list_triage(status: Optional[str] = None,
+                user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        scope = user.get("party_id") if user["role"] == "cliente" else None
+        rows = store.list_triages(conn, user["firm_id"], status, scope)
+        return [_safe_triage(r) for r in rows] if scope else rows
+    finally:
+        conn.close()
+
+
+@router.get("/triage/{triage_id}")
+def get_triage(triage_id: str, user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        row = store.get_triage(conn, user["firm_id"], triage_id)
+        if not row or (user["role"] == "cliente"
+                       and row.get("client_party_id") != user.get("party_id")):
+            raise HTTPException(404, "Triaje no encontrado.")
+        return _safe_triage(row) if user["role"] == "cliente" else row
+    finally:
+        conn.close()
+
+
+@router.post("/triage/{triage_id}/decision")
+def decide_triage(triage_id: str, payload: TriageDecision,
+                  user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES)
+    if payload.decision not in ("aprobar", "rechazar", "convertir", "editar"):
+        raise HTTPException(422, "Decisión: aprobar, rechazar, convertir o editar.")
+    conn = store.connect()
+    try:
+        row = store.get_triage(conn, user["firm_id"], triage_id)
+        if not row:
+            raise HTTPException(404, "Triaje no encontrado.")
+        analysis = dict(row["analysis"])
+        for key in ("summary", "next_questions", "missing_documents",
+                    "draft_reply", "urgency", "category", "category_label"):
+            if key in payload.edits:
+                analysis[key] = payload.edits[key]
+        status = {"aprobar": "aprobado", "rechazar": "rechazado",
+                  "convertir": "convertido",
+                  "editar": row["status"]}[payload.decision]
+        row = store.decide_triage(conn, user["firm_id"], triage_id, user["id"],
+                                  status, payload.note, analysis)
+        if payload.decision == "convertir" and row.get("matter_id"):
+            responsible = payload.responsible_user_id or user["id"]
+            store.update_matter(conn, user["firm_id"], row["matter_id"],
+                                status="estudio",
+                                responsible_user_id=responsible,
+                                summary=analysis.get("summary", ""))
+            existing = {t["title"] for t in store.list_tasks(
+                conn, user["firm_id"], row["matter_id"])}
+            for doc in analysis.get("missing_documents", []):
+                title = f"Conseguir documento: {doc}"
+                if title not in existing:
+                    store.create_task(conn, user["firm_id"], row["matter_id"],
+                                      user["id"], title, assignee_role="equipo",
+                                      source="triaje")
+            for question in analysis.get("next_questions", [])[:5]:
+                title = f"Preguntar al cliente: {question}"
+                if title not in existing:
+                    store.create_task(conn, user["firm_id"], row["matter_id"],
+                                      user["id"], title, assignee_role="equipo",
+                                      source="triaje")
+            store.add_activity(conn, user["firm_id"], row["matter_id"],
+                               user["id"], "triaje",
+                               "Triaje convertido en expediente asignado",
+                               payload.note)
+        store.audit(conn, user["firm_id"], user["id"], "triage_decision",
+                    "triage", triage_id, payload.decision)
+        conn.commit()
+        return row
+    finally:
+        conn.close()

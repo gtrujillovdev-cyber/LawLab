@@ -1,4 +1,4 @@
-import type { AssistantAnswer, FirmReport, Dashboard, Deadline, Holiday, InboxItem, KnowledgeHit, KnowledgeStatus, Matter, Message, Party, Review, Task, User } from './types';
+import type { AssistantAnswer, Triage, FirmReport, Dashboard, Deadline, Holiday, InboxItem, KnowledgeHit, KnowledgeStatus, Matter, Message, Party, Review, Task, User } from './types';
 
 const TOKEN_KEY = 'lawlab-token';
 
@@ -111,6 +111,12 @@ export const api = {
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Error ${res.status}`);
     return res.json();
   },
+  triages: () => request<Triage[]>('/api/v2/triage'),
+  createTriage: (data: Record<string, unknown>) =>
+    request<Triage>('/api/v2/triage', { method: 'POST', body: JSON.stringify(data) }),
+  decideTriage: (id: string, data: Record<string, unknown>) =>
+    request<Triage>(`/api/v2/triage/${id}/decision`,
+      { method: 'POST', body: JSON.stringify(data) }),
   reports: () => request<FirmReport>('/api/v2/reports'),
   exportReport: async (format: 'csv' | 'json') => {
     const token = getToken();
