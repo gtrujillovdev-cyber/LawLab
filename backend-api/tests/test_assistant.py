@@ -216,3 +216,19 @@ def test_api_assistant_cited_roles_and_tenant(client):
                       headers=equipo).json()
     assert hits["legislation"] and "Artículo 59" in hits["legislation"][0]["citation"]
     assert hits["internal_status"]["ingested"] is False
+
+
+def test_internal_pages_cited_by_page_and_isolated(tmp_path):
+    from firm import assistant, knowledge
+    conn = knowledge.connect(tmp_path / "k.sqlite3")
+    pages = ["Contenido ficticio sobre caducidad del despido y conciliación previa obligatoria.",
+             "Otro contenido ficticio sobre salario regulador e indemnización por despido."]
+    report = assistant.ingest_internal_pages(conn, "firm-a", "Manual ficticio", pages)
+    assert report == {"doc_title": "Manual ficticio", "pages": 2, "chunks": 2}
+    hits = assistant.search_internal(conn, "firm-a", "caducidad despido conciliación")
+    assert hits and hits[0]["source_type"] == "interno"
+    assert "página 1" in hits[0]["citation"]
+    assert assistant.search_internal(conn, "firm-b", "caducidad despido") == []
+    # Idempotente: re-ingerir no duplica.
+    assistant.ingest_internal_pages(conn, "firm-a", "Manual ficticio", pages)
+    assert assistant.internal_status(conn, "firm-a")["documents"][0]["chunks"] == 2

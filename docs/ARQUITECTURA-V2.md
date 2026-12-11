@@ -141,3 +141,5 @@ los endpoints históricos de chat/drafting sueltos y el RAG sin versionar.
    y medición de tiempo ahorrado.
 
 Cada fase entra solo si la anterior la usa Rafael en casos reales.
+
+- Fase 3: asistente citado (BOE + jurisprudencia CENDOJ verificada) commiteada en local; manual de Rafa ingerido como conocimiento interno citado por página fuera del repo (11 dic 2026).

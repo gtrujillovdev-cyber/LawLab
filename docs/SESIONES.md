@@ -185,3 +185,7 @@
   Pendientes: ingerir manual de Rafa, resto de normas BOE del inventario,
   embeddings/búsqueda semántica, intake guiado y borradores desde plantillas
   (resto de la fase 3 original), validación por Rafael.
+
+## 11 dic 2026 — Fase 3 commiteada y manual de Rafa ingerido
+- Commit local fase 3 (IA citada + jurisprudencia CENDOJ verificada), sin push; 45 tests antes del commit.
+- Manual laboral básico de Rafa ingerido como conocimiento interno: 23 páginas, 39 fragmentos citados por página en data/knowledge.sqlite3 (fuera del repo, ignorada por git), aislado por despacho y diferenciado de BOE/jurisprudencia («orienta; si discrepa, manda la norma»). PDF temporal borrado tras indexar; texto del manual no copiado al repo ni a docs. Re-ingesta: scripts/ingest_manual.py. 46 tests en verde. Web Tailscale verificada 200 con backend reiniciado.

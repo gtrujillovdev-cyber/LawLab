@@ -2,8 +2,8 @@
 
 Reglas duras:
 - Solo responde desde fragmentos recuperados: legislación BOE por artículo
-  (firm.knowledge), conocimiento interno del despacho (manual de Rafa cuando
-  se ingiera; hoy NO está ingerido, solo existe el adaptador) y jurisprudencia
+  (firm.knowledge), conocimiento interno del despacho (manual de Rafa ingerido
+  localmente fuera del repo) y jurisprudencia
   verificada en CENDOJ/Poder Judicial.
 - Cada afirmación lleva cita [fuente:artículo] o [sentencia:ROJ/ECLI] enlazada.
   Sin fuente suficiente: se dice y no se responde de memoria.
@@ -38,9 +38,9 @@ NO_SOURCE_TEXT = ("Sin fuente suficiente en las fuentes recuperadas "
 NORM_SHORT = {"BOE-A-2015-11430": "ET", "BOE-A-2011-15936": "LRJS"}
 
 # --- Conocimiento interno por despacho (manual de Rafa: adaptador) ----------
-# El manual NO está ingerido a 11 dic 2026 (solo se analizó su estructura;
-# vive en Drive). Este adaptador permite ingerirlo como texto fuera del repo,
-# aislado por firm_id, cuando Gabriel/Rafael lo aporten. Nunca inventa contenido.
+# El manual se ingiere como texto fuera del repo (data/knowledge.sqlite3,
+# ignorada por git), aislado por firm_id, con cita por página. Nunca se copia
+# su texto al repo ni a docs. Ver scripts/ingest_manual.py.
 
 INTERNAL_SCHEMA = """
 CREATE TABLE IF NOT EXISTS internal_chunks (
@@ -71,6 +71,32 @@ def ingest_internal(conn, firm_id: str, doc_title: str, text: str) -> dict:
                      (firm_id, doc_title, f"fragmento {i}", chunk[:4000], now))
     conn.commit()
     return {"doc_title": doc_title, "chunks": len(chunks)}
+
+
+def ingest_internal_pages(conn, firm_id: str, doc_title: str, pages: list) -> dict:
+    """Ingiere un PDF ya extraído página a página; cita = página exacta.
+
+    Idempotente por (firm_id, título). Fragmentos de ~1500 caracteres por
+    página para que la cita «página N» sea verificable en el original.
+    """
+    _ensure_internal(conn)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    conn.execute("DELETE FROM internal_chunks WHERE firm_id=? AND doc_title=?",
+                 (firm_id, doc_title))
+    chunks = 0
+    for page_no, page_text in enumerate(pages, 1):
+        text = re.sub(r"\s+", " ", page_text or "").strip()
+        for start in range(0, max(len(text), 1), 1500):
+            piece = text[start:start + 1500].strip()
+            if len(piece) <= 40:
+                continue
+            part = start // 1500 + 1
+            key = f"página {page_no}" + (f".{part}" if len(text) > 1500 else "")
+            conn.execute("INSERT INTO internal_chunks VALUES (?,?,?,?,?)",
+                         (firm_id, doc_title, key, piece, now))
+            chunks += 1
+    conn.commit()
+    return {"doc_title": doc_title, "pages": len(pages), "chunks": chunks}
 
 
 def internal_status(conn, firm_id: str) -> dict:
