@@ -117,6 +117,14 @@ export const api = {
   decideTriage: (id: string, data: Record<string, unknown>) =>
     request<Triage>(`/api/v2/triage/${id}/decision`,
       { method: 'POST', body: JSON.stringify(data) }),
+  inbox: () => request<any[]>('/api/v2/inbox'),
+  inboxDigest: () => request<any>('/api/v2/inbox/digest'),
+  inboxSimulate: () => request<any>('/api/v2/inbox/simulate', { method: 'POST' }),
+  inboxImport: (data: Record<string, unknown>) =>
+    request<any>('/api/v2/inbox/import', { method: 'POST', body: JSON.stringify(data) }),
+  inboxDecision: (id: string, data: Record<string, unknown>) =>
+    request<any>(`/api/v2/inbox/${id}/decision`,
+      { method: 'POST', body: JSON.stringify(data) }),
   reports: () => request<FirmReport>('/api/v2/reports'),
   exportReport: async (format: 'csv' | 'json') => {
     const token = getToken();

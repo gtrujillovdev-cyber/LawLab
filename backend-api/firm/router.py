@@ -1320,3 +1320,120 @@ def decide_triage(triage_id: str, payload: TriageDecision,
         return row
     finally:
         conn.close()
+
+
+# --- Bandeja asistente -----------------------------------------------------
+# Ingesta de mensajes -> filtro/triaje -> propuesta -> firma del abogado.
+# Nada se envía solo; firmar deja la respuesta en el expediente.
+
+from . import inbox as _inbox
+
+
+class InboxImportRequest(BaseModel):
+    channel: str = "email"  # email | portal | webhook | import
+    external_id: str = ""
+    sender_name: str = ""
+    sender_email: str = ""
+    subject: str = ""
+    body: str
+    received_at: Optional[str] = None
+    matter_id: Optional[str] = None
+    company: str = ""
+    event_date: Optional[str] = None
+    available_documents: List[str] = Field(default_factory=list)
+
+
+class InboxDecision(BaseModel):
+    decision: str  # firmar | editar | rechazar
+    edited_reply: str = ""
+
+
+def _ingest(payload: InboxImportRequest, user: dict):
+    _require(user, WRITE_ROLES + ("administracion",))
+    if len(payload.body.strip()) < 5:
+        raise HTTPException(422, "Mensaje vacío.")
+    if payload.channel not in ("email", "portal", "webhook", "import"):
+        raise HTTPException(422, "Canal: email, portal, webhook o import.")
+    conn = store.connect()
+    try:
+        item, duplicate = _inbox.ingest(conn, user, payload.model_dump(),
+                                        citations_fn=_triage_citations)
+        conn.commit()
+        return {**item, "duplicate": duplicate}
+    finally:
+        conn.close()
+
+
+@router.post("/inbox/import", status_code=201)
+def inbox_import(payload: InboxImportRequest,
+                 user: dict = Depends(current_user)):
+    return _ingest(payload, user)
+
+
+@router.post("/inbox/webhook", status_code=201)
+def inbox_webhook(payload: InboxImportRequest,
+                  user: dict = Depends(current_user)):
+    # En producción: token de webhook por despacho + firma del proveedor.
+    payload.channel = "webhook"
+    return _ingest(payload, user)
+
+
+@router.post("/inbox/simulate", status_code=201)
+def inbox_simulate(user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    conn = store.connect()
+    try:
+        items = []
+        for payload in _inbox.SIMULATED:
+            item, duplicate = _inbox.ingest(conn, user, dict(payload),
+                                            citations_fn=_triage_citations)
+            items.append({**item, "duplicate": duplicate})
+        conn.commit()
+        return {"items": items, "digest": _inbox.digest(conn, user["firm_id"])}
+    finally:
+        conn.close()
+
+
+@router.get("/inbox")
+def inbox_list(status: Optional[str] = None,
+               user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    conn = store.connect()
+    try:
+        return _inbox.list_items(conn, user["firm_id"], status)
+    finally:
+        conn.close()
+
+
+@router.get("/inbox/digest")
+def inbox_digest(user: dict = Depends(current_user)):
+    _require(user, WRITE_ROLES + ("administracion",))
+    conn = store.connect()
+    try:
+        return _inbox.digest(conn, user["firm_id"])
+    finally:
+        conn.close()
+
+
+@router.post("/inbox/{item_id}/decision")
+def inbox_decision(item_id: str, payload: InboxDecision,
+                   user: dict = Depends(current_user)):
+    if payload.decision not in ("firmar", "editar", "rechazar"):
+        raise HTTPException(422, "Decisión: firmar, editar o rechazar.")
+    if payload.decision == "editar":
+        _require(user, WRITE_ROLES)
+    else:
+        _require(user, ("abogado",))
+    conn = store.connect()
+    try:
+        try:
+            item = _inbox.decide(conn, user, item_id, payload.decision,
+                                 payload.edited_reply)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        if not item:
+            raise HTTPException(404, "Mensaje no encontrado.")
+        conn.commit()
+        return item
+    finally:
+        conn.close()
