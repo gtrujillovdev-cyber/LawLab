@@ -35,3 +35,6 @@ Romero. Detalle en `README.md`; estado vivo en `docs/PROJECT_STATE.md`.
   estrategia y firma. Extraer no calcula; confirmar calcula.
 - Tests: `cd backend-api && .venv/bin/pytest -q` y
   `cd frontend-web && npm run build` (72 tests en verde con RGPD y billing, 11 dic 2026).
+
+## Control de versiones (regla de Gabriel, 13 dic 2026)
+- Nunca push directo a la rama por defecto. Trabajo en rama, pull request, revisión cruzada cuando aplique, tests/CI en verde y merge. Excepción solo con OK expreso de Gabriel para ese caso.
