@@ -1,6 +1,6 @@
 # Estado del proyecto — LawLab
 
-Actualizado: 11 dic 2026. Registro detallado en `SESIONES.md`;
+Actualizado: 17 dic 2026. Registro detallado en `SESIONES.md`;
 arquitectura en `ARQUITECTURA-V2.md`; lógica en `LOGICA-DE-NEGOCIO.md`.
 
 ## Qué hay construido y verificado (todo con datos ficticios)
@@ -29,9 +29,28 @@ arquitectura en `ARQUITECTURA-V2.md`; lógica en `LOGICA-DE-NEGOCIO.md`.
   supresión con conservación legal, retención manual, incidentes,
   seudonimización previa a CENDOJ/IA y UI Privacidad. Detalle y checklist
   Bores en `docs/RGPD.md`; validación abogado/DPD pendiente.
-- Verificación: 72 tests en verde (RGPD + billing Bizum simulado), build web
-  correcto, web por Tailscale 200. Demo para Rafael preparada
-  (`docs/DEMO-RAFAEL.md`), nada enviado.
+- Verificación: 80 tests en verde (incluye revisión cruzada de triaje,
+  cálculo confirmado en escritos y descarga segura de documentos), build web
+  correcto. Demo para Rafael preparada (`docs/DEMO-RAFAEL.md`), nada enviado.
+- Avance pre-demo (17 dic 2026, rama `feat/pre-demo-rafael`):
+  - Revisión cruzada de `firm/triage.py`: límites de palabra para evitar falsos
+    positivos por subcadena (`ere` en «derecho»/«quiere»), detección exacta de
+    documentos entregados (`parte de baja` sin falso match por «estaba»),
+    extracción de salario con `€` al final de frase y cronología sin fechas
+    duplicadas.
+  - Redacción de escritos (`firm/drafting.py`): lectura real de los importes
+    confirmados de `services/calculator.py` (`improcedente.final`,
+    `objetivo.final`, tramos pre/post 2012 y topes) en `CÁLCULO` y `SUPLICO`,
+    y numeración correcta de hechos.
+  - Documentos (`store.py`, `router.py`, frontend): descarga segura auditada
+    por versión (`GET /api/v2/documents/{id}/versions/{v}/download`) con
+    aislamiento por despacho, visibilidad cliente/interno, `nosniff` y
+    protección contra path traversal; subida binaria y de versiones desde la
+    pestaña Documentos del expediente y descarga desde el portal cliente.
+  - UI «Para firmar» y navegación: aprobar triaje conserva la respuesta
+    editada, exportación PDF/DOCX/MD directa desde «Para firmar», simulador
+    WhatsApp fuera del detalle anidado y accesos a «Escritos» y «Triaje de
+    entrada» en el menú «Más».
 - Refactorización 11 dic 2026: eliminada la alfa v1 completa (API `/api/v1`
   sin autenticación que el frontend no usaba, RAG ChromaDB, case_store,
   ingest/sync_legislation, docs/ALFA.md y sus 7 tests; 25 archivos,
@@ -42,7 +61,9 @@ arquitectura en `ARQUITECTURA-V2.md`; lógica en `LOGICA-DE-NEGOCIO.md`.
   Frontend Swift eliminado el 11 dic 2026.
 
 ## Git
-- `main` al día con origin antes de la capa RGPD; RGPD + billing listos para commit/push con OK de Gabriel.
+- `main` sincronizada con `origin/main` en `e2986d1`.
+- Trabajo de avance pre-demo en rama `feat/pre-demo-rafael` (commit local, sin
+  push ni merge a `main` hasta OK de Gabriel).
 
 ## Bloqueos / pendientes de terceros
 - Validación de Rafael antes de datos reales: plazos (fecha de efectos,

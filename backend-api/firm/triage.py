@@ -176,6 +176,21 @@ def _norm(text: str) -> str:
                    if unicodedata.category(c) != "Mn")
 
 
+def _contains_term(haystack: str, term: str) -> bool:
+    """Busca un término normalizado respetando límites de palabra.
+
+    Evita falsos positivos por subcadenas (p. ej. «ere» dentro de «derecho»
+    o «quiere», o «ett» en medio de otra palabra), permitiendo plurales en
+    términos largos de una sola palabra.
+    """
+    needle = _norm(term)
+    if not needle:
+        return False
+    if " " in needle or len(needle) <= 4:
+        return bool(re.search(rf"\b{re.escape(needle)}\b", haystack))
+    return bool(re.search(rf"\b{re.escape(needle)}", haystack))
+
+
 def classify(text: str, declared: str = "") -> dict:
     """Clasificación por reglas con puntuación auditable."""
     if declared in CATEGORIES and declared != "otro":
@@ -184,7 +199,8 @@ def classify(text: str, declared: str = "") -> dict:
     haystack = _norm(text)
     scores = {}
     for category, words in _KEYWORDS.items():
-        score = sum(3 if " " in w else 2 for w in words if _norm(w) in haystack)
+        score = sum(3 if " " in w else 2 for w in words
+                    if _contains_term(haystack, w))
         if score:
             scores[category] = score
     if not scores:
@@ -200,14 +216,15 @@ def classify(text: str, declared: str = "") -> dict:
 def detect_flags(text: str) -> list:
     haystack = _norm(text)
     return [{"key": key, "label": label,
-             "evidence": [w for w in words if _norm(w) in haystack]}
+             "evidence": [w for w in words if _contains_term(haystack, w)]}
             for key, label, words in FLAGS
-            if any(_norm(w) in haystack for w in words)]
+            if any(_contains_term(haystack, w) for w in words)]
 
 
 _DATE_RE = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\b")
 _SALARY_RE = re.compile(
-    r"(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*(?:€|euros?)\b", re.I)
+    r"\b(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d{3,6}(?:,\d{1,2})?)\s*(?:€|euros?\b)",
+    re.I)
 
 
 def extract_facts(text: str, data: dict) -> dict:
@@ -232,22 +249,52 @@ def extract_facts(text: str, data: dict) -> dict:
         "available_documents": data.get("available_documents") or [],
         "status": "propuesto_sin_confirmar",
     }
-    chronology = [{"date": d, "event": "Fecha mencionada en el relato (propuesta)",
-                   "status": "propuesto"} for d in facts["dates_mentioned"]]
+    chronology = []
+    seen_dates = set()
     if facts["event_date"]:
-        chronology.insert(0, {"date": facts["event_date"],
-                              "event": "Fecha del hecho/despido declarada (propuesta)",
-                              "status": "propuesto"})
+        chronology.append({"date": facts["event_date"],
+                           "event": "Fecha del hecho/despido declarada (propuesta)",
+                           "status": "propuesto"})
+        seen_dates.add(facts["event_date"])
+    for d in facts["dates_mentioned"]:
+        if d not in seen_dates:
+            chronology.append({"date": d,
+                               "event": "Fecha mencionada en el relato (propuesta)",
+                               "status": "propuesto"})
+            seen_dates.add(d)
     facts["chronology_proposed"] = chronology
     return facts
+
+
+_DOC_STOPWORDS = {
+    "ultimas", "ultimo", "ultima", "estaba", "donde", "sobre", "desde",
+    "antes", "despues", "cualquier", "periodo", "aplicable", "recientes",
+    "completo", "hechos", "escrito", "escrita", "empresa", "interno",
+    "interna", "partes", "parte", "relevantes", "cambio", "acreditado",
+    "acrediten", "reclamado", "laboral",
+}
+
+_DOC_HINTS = {
+    "Carta de despido y justificante de recepción": ("carta", "justificante"),
+    "Contrato(s) de trabajo y vida laboral": ("contrato", "vida laboral"),
+    "Últimas 3 nóminas y convenio aplicable": ("nomina", "convenio"),
+    "Finiquito/liquidación si lo hay": ("finiquito", "liquidacion"),
+    "Partes de baja/alta si estaba de baja": ("baja", "parte de alta", "incapacidad"),
+    "Papeleta de conciliación si ya se presentó": ("papeleta", "conciliacion"),
+}
 
 
 def missing_documents(category: str, available) -> list:
     available_norm = _norm(" ".join(available or []))
     missing = []
     for doc in DOCUMENTS[category]:
-        key_terms = [t for t in re.split(r"\W+", _norm(doc)) if len(t) > 4]
-        if not any(t in available_norm for t in key_terms[:2]):
+        hints = _DOC_HINTS.get(doc)
+        if hints is None:
+            hints = tuple(
+                t for t in re.split(r"\W+", _norm(doc))
+                if len(t) >= 4 and t not in _DOC_STOPWORDS
+            )
+        if not available_norm or not any(_contains_term(available_norm, h) for h in hints):
             missing.append(doc)
     return missing
 

@@ -99,9 +99,10 @@ export const api = {
   templateMessage: (id: string, template: string, document = '') =>
     request(`/api/v2/matters/${id}/messages/template`,
       { method: 'POST', body: JSON.stringify({ template, document }) }),
-  uploadDocument: async (id: string, file: File, requestId = '') => {
+  uploadDocument: async (id: string, file: File, requestId = '', visibility = 'cliente', title = '') => {
     const form = new FormData();
-    form.append('file', file); form.append('title', file.name);
+    form.append('file', file); form.append('title', title.trim() || file.name);
+    form.append('visibility', visibility);
     if (requestId) form.append('request_id', requestId);
     const token = getToken();
     const res = await fetch(`/api/v2/matters/${id}/documents/upload`, {
@@ -110,6 +111,28 @@ export const api = {
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Error ${res.status}`);
     return res.json();
+  },
+  uploadDocumentVersion: async (docId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const token = getToken();
+    const res = await fetch(`/api/v2/documents/${docId}/versions/upload`, {
+      method: 'POST', body: form,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Error ${res.status}`);
+    return res.json();
+  },
+  downloadDocumentVersion: async (docId: string, version: number, filename = 'documento') => {
+    const token = getToken();
+    const res = await fetch(`/api/v2/documents/${docId}/versions/${version}/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Error ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = filename || `documento-v${version}`; a.click();
+    URL.revokeObjectURL(url);
   },
   triages: () => request<Triage[]>('/api/v2/triage'),
   createTriage: (data: Record<string, unknown>) =>

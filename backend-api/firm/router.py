@@ -951,6 +951,7 @@ def template_message(matter_id: str, payload: TemplateMessageRequest,
 async def upload_document(matter_id: str, file: UploadFile = File(...),
                           title: str = Form(""), kind: str = Form("otro"),
                           request_id: str = Form(""),
+                          visibility: str = Form("cliente"),
                           user: dict = Depends(current_user)):
     raw = await file.read()
     if not raw:
@@ -961,9 +962,11 @@ async def upload_document(matter_id: str, file: UploadFile = File(...),
     try:
         _visible_matter(conn, user, matter_id)
         doc_title = title.strip() or (file.filename or "Documento")
+        effective_visibility = "cliente" if user["role"] == "cliente" else (
+            visibility if visibility in ("interno", "cliente") else "interno")
         doc = store.create_document(
             conn, user["firm_id"], matter_id, user["id"], doc_title, kind,
-            file.filename or "", visibility="cliente",
+            file.filename or "", visibility=effective_visibility,
             content_bytes=raw, content_type=file.content_type or "")
         fulfilled = bool(request_id and store.fulfill_document_request(
             conn, user["firm_id"], matter_id, request_id, doc["id"]))
@@ -974,6 +977,36 @@ async def upload_document(matter_id: str, file: UploadFile = File(...),
         conn.commit()
         doc["request_fulfilled"] = fulfilled
         return doc
+    finally:
+        conn.close()
+
+
+@router.get("/documents/{document_id}/versions/{version}/download")
+def download_document_version(document_id: str, version: int,
+                              user: dict = Depends(current_user)):
+    conn = store.connect()
+    try:
+        ver = store.get_document_version(conn, user["firm_id"], document_id, version)
+        if not ver:
+            raise HTTPException(404, "Documento o versión no encontrados.")
+        _visible_matter(conn, user, ver["matter_id"])
+        if user["role"] == "cliente" and ver.get("visibility") != "cliente":
+            raise HTTPException(404, "Documento o versión no encontrados.")
+        try:
+            raw, media_type, filename = store.read_document_version_bytes(ver)
+        except FileNotFoundError:
+            raise HTTPException(404, "Archivo no disponible en almacenamiento.")
+        store.audit(conn, user["firm_id"], user["id"], "download",
+                    "document", document_id, f"v{version}")
+        conn.commit()
+        return Response(
+            raw,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     finally:
         conn.close()
 

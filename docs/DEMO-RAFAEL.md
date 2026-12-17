@@ -52,7 +52,7 @@ Usuarios: `abogado@demo.lawlab`, `equipo@demo.lawlab`, `cliente@demo.lawlab`
 - Los plazos no están validados por un laboralista: son reglas codificadas
   pendientes de su revisión (festivos de Sevilla incluidos).
 - La IA no sustituye al abogado: prepara, ordena y propone; él decide y firma.
-- Sin avisos externos (email/WhatsApp) ni descarga de archivos subidos aún.
+- Sin avisos externos (email/WhatsApp) aún (subida y descarga segura de documentos ya operativas en local).
 
 ## Preguntas de validación para Rafael
 

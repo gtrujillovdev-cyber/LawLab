@@ -111,3 +111,79 @@ def test_upload_message_reply_read_and_templates(client, tmp_path):
     abogado = _login(client, "abogado@demo.lawlab")
     actions = {a["action"] for a in client.get("/api/v2/audit", headers=abogado).json()}
     assert {"upload", "create", "template", "read"} <= actions
+
+
+def test_document_download_permissions_integrity_and_isolation(client):
+    cliente = _login(client, "cliente@demo.lawlab")
+    abogado = _login(client, "abogado@demo.lawlab")
+    otro_cliente = _login(client, "cliente2@demo.lawlab")
+    otro_tenant = _login(client, "abogado@otro.lawlab")
+
+    mid = client.get("/api/v2/matters", headers=cliente).json()[0]["id"]
+    pdf_bytes = b"%PDF-1.4\n%Contenido ficticio de prueba\n%%EOF"
+    up_client = client.post(
+        f"/api/v2/matters/{mid}/documents/upload", headers=cliente,
+        files={"file": ("carta-ficticia.pdf", pdf_bytes, "application/pdf")},
+        data={"title": "Carta ficticia"})
+    assert up_client.status_code == 201, up_client.text
+    doc_client = up_client.json()
+
+    # Cliente y abogado del despacho descargan con integridad exacta.
+    for hdrs in (cliente, abogado):
+        dl = client.get(
+            f"/api/v2/documents/{doc_client['id']}/versions/1/download",
+            headers=hdrs)
+        assert dl.status_code == 200, dl.text
+        assert dl.content == pdf_bytes
+        assert dl.headers.get("x-content-type-options") == "nosniff"
+        assert "carta-ficticia.pdf" in dl.headers.get("content-disposition", "")
+
+    # Aislamiento: otro cliente del mismo despacho y otro despacho reciben 404.
+    assert client.get(
+        f"/api/v2/documents/{doc_client['id']}/versions/1/download",
+        headers=otro_cliente).status_code == 404
+    assert client.get(
+        f"/api/v2/documents/{doc_client['id']}/versions/1/download",
+        headers=otro_tenant).status_code == 404
+
+    # Documento interno subido por despacho: abogado descarga, cliente recibe 404.
+    up_internal = client.post(
+        f"/api/v2/matters/{mid}/documents/upload", headers=abogado,
+        files={"file": ("nota-interna.pdf", b"%PDF-interno", "application/pdf")},
+        data={"title": "Nota interna", "visibility": "interno"})
+    assert up_internal.status_code == 201, up_internal.text
+    doc_internal = up_internal.json()
+    assert doc_internal["visibility"] == "interno"
+    assert client.get(
+        f"/api/v2/documents/{doc_internal['id']}/versions/1/download",
+        headers=abogado).status_code == 200
+    assert client.get(
+        f"/api/v2/documents/{doc_internal['id']}/versions/1/download",
+        headers=cliente).status_code == 404
+
+    # Documento de texto (sin binario en disco) también se descarga y se audita.
+    text_doc = client.post(
+        f"/api/v2/matters/{mid}/documents", headers=abogado,
+        json={"title": "Resumen texto", "filename": "resumen.txt",
+              "content_text": "Texto ficticio de control.", "visibility": "cliente"}).json()
+    dl_text = client.get(
+        f"/api/v2/documents/{text_doc['id']}/versions/1/download",
+        headers=cliente)
+    assert dl_text.status_code == 200
+    assert dl_text.content == "Texto ficticio de control.".encode("utf-8")
+
+    # Defensa frente a path traversal en storage_path.
+    conn = store.connect()
+    try:
+        conn.execute(
+            "UPDATE document_versions SET storage_path='../../etc/passwd' "
+            "WHERE document_id=?", (doc_client["id"],))
+        conn.commit()
+    finally:
+        conn.close()
+    assert client.get(
+        f"/api/v2/documents/{doc_client['id']}/versions/1/download",
+        headers=abogado).status_code == 404
+
+    actions = {a["action"] for a in client.get("/api/v2/audit", headers=abogado).json()}
+    assert "download" in actions

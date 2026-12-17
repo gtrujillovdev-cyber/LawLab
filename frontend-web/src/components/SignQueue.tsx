@@ -78,6 +78,14 @@ export default function SignQueue({ user, onOpen, onChanged }: {
             {user.role === 'abogado' && <button className="btn primary" onClick={() => act(
               () => api.decideDraft(openDraft.id, { decision: 'aprobar', edited_body: draftBody }),
               'Escrito aprobado. Presentación externa pendiente.')}>Aprobar escrito</button>}
+            {(['pdf', 'docx', 'md'] as const).map((fmt) => (
+              <button key={fmt} className="btn" type="button" onClick={() =>
+                api.exportDraft(openDraft.id, fmt)
+                  .then(() => setNotice(`Exportado ${fmt.toUpperCase()}.`))
+                  .catch((e) => setError(e instanceof Error ? e.message : 'Error'))}>
+                {fmt.toUpperCase()}
+              </button>
+            ))}
           </div></>}
       </section>
       {a.missing_documents.length > 0 && <section><h2>Documentos que faltan</h2>
@@ -91,17 +99,7 @@ export default function SignQueue({ user, onOpen, onChanged }: {
           {c.status === 'recibido' ? 'Recibido' : 'Pendiente'} · {c.title}
           {c.proposed?.fecha_documento ? ` · dato propuesto ${c.proposed.fecha_documento} (sin confirmar)` : ''}
         </li>)}</ul>
-        <section><h2>Simular WhatsApp entrante</h2>
-        <p className="muted">Sin número real ni envíos: entra, se tria, pide
-          documentación paso a paso y deja respuestas para firmar.</p>
-        <textarea rows={3} value={simBody}
-          onChange={(e) => setSimBody(e.target.value)} />
-        <button className="btn" onClick={() => act(
-          () => api.whatsappSimulate({ body: simBody, opt_in: true }),
-          'WhatsApp simulado: conversación y checklist creadas.')}>
-          Recibir mensaje</button>
-      </section>
-      <div className="queue">{conv.messages.map((m: any) => (
+        <div className="queue">{conv.messages.map((m: any) => (
           <p key={m.id} className="muted">
             {m.direction === 'in' ? 'Cliente' : `LawLab (${m.status})`}: {m.body}
             {m.direction === 'out' && m.status === 'borrador' && user.role === 'abogado' &&
@@ -124,8 +122,11 @@ export default function SignQueue({ user, onOpen, onChanged }: {
       </details>
       <div className="actions sticky-actions">
         <button className="btn primary" onClick={() => act(
-          () => api.decideTriage(sel.id, { decision: 'convertir' }),
-          'Aprobado: expediente en estudio con tareas.')}>Aprobar</button>
+          () => api.decideTriage(sel.id, {
+            decision: 'convertir',
+            edits: reply.trim() ? { draft_reply: reply.trim() } : {},
+          }),
+          'Aprobado: expediente en estudio con tareas y respuesta guardada.')}>Aprobar</button>
         <button className="btn" onClick={() => sel.matter_id && onOpen(sel.matter_id)}>Editar en expediente</button>
         <button className="btn danger" onClick={() => act(
           () => api.decideTriage(sel.id, { decision: 'rechazar' }), 'Consulta rechazada.')}>Rechazar</button>
@@ -160,6 +161,17 @@ export default function SignQueue({ user, onOpen, onChanged }: {
             </article>);
         })}
       </div>
+      <details className="citations" style={{ marginTop: '2rem' }}>
+        <summary>Simulador WhatsApp entrante (solo demo)</summary>
+        <p className="muted">Sin número real ni envíos: entra, se tria, pide
+          documentación paso a paso y deja respuestas para firmar.</p>
+        <textarea rows={3} value={simBody}
+          onChange={(e) => setSimBody(e.target.value)} />
+        <button className="btn" type="button" onClick={() => act(
+          () => api.whatsappSimulate({ body: simBody, opt_in: true }),
+          'WhatsApp simulado: conversación y checklist creadas.')}>
+          Recibir mensaje simulado</button>
+      </details>
     </section>
   );
 }
