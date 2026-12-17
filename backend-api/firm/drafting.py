@@ -59,6 +59,26 @@ def _kinds_for(matter, analysis):
     return ["papeleta_conciliacion", "escrito_general"]
 
 
+def _calc_amounts(calc):
+    """Extrae importes del cálculo confirmado (formato calculator.py o plano)."""
+    result = (calc or {}).get("result") or {}
+    improc = result.get("improcedente")
+    obj = result.get("objetivo")
+    unfair = (improc.get("final") if isinstance(improc, dict)
+              else result.get("unfair_dismissal"))
+    objective = (obj.get("final") if isinstance(obj, dict)
+                 else result.get("objective_dismissal"))
+    return {
+        "daily_salary": result.get("daily_salary"),
+        "unfair_dismissal": unfair,
+        "objective_dismissal": objective,
+        "months_pre": result.get("months_pre_reform"),
+        "months_post": result.get("months_post_reform"),
+        "unfair_capped": improc.get("is_capped") if isinstance(improc, dict) else False,
+        "objective_capped": obj.get("is_capped") if isinstance(obj, dict) else False,
+    }
+
+
 def _render(kind, matter, analysis, calc, documents, citations):
     client = matter.get("client_name") or PEND.format("nombre del cliente")
     opposing = matter.get("opposing_name") or PEND.format("empresa demandada")
@@ -98,15 +118,18 @@ def _render(kind, matter, analysis, calc, documents, citations):
                  f"({PEND.format('confirmar fecha de efectos y recepción')}). "
                  f"Relato del cliente sin confirmar: "
                  f"{PEND.format('resumen de hechos a validar por el abogado')}.")
+    fact_n = 3
     if flags:
-        lines.append("3. Circunstancias a valorar (banderas de triaje, sin "
+        lines.append(f"{fact_n}. Circunstancias a valorar (banderas de triaje, sin "
                      "confirmar): " + "; ".join(f["label"] for f in flags)
                      + f". {PEND.format('acreditar documentalmente')}.")
-    lines.append(f"{len(lines) and ''}Conciliación previa: "
+        fact_n += 1
+    lines.append(f"{fact_n}. Conciliación previa: "
                  f"{PEND.format('fecha y resultado del acto de conciliación')}.")
     lines += ["", "## CÁLCULO", ""]
+    amounts = _calc_amounts(calc)
     if calc:
-        result, inputs = calc.get("result") or {}, calc.get("inputs") or {}
+        inputs = calc.get("inputs") or {}
         lines.append(f"Cálculo confirmado en el expediente "
                      f"({inputs.get('start_date', '?')} → "
                      f"{inputs.get('end_date', '?')}, salario "
@@ -114,8 +137,18 @@ def _render(kind, matter, analysis, calc, documents, citations):
         for key, label in (("daily_salary", "Salario diario"),
                            ("unfair_dismissal", "Indemnización improcedente"),
                            ("objective_dismissal", "Indemnización objetivo")):
-            if result.get(key) is not None:
-                lines.append(f"- {label}: {_eur(result[key])}")
+            if amounts.get(key) is not None:
+                cap_note = ""
+                if key == "unfair_dismissal" and amounts.get("unfair_capped"):
+                    cap_note = " (tope legal aplicado)"
+                elif key == "objective_dismissal" and amounts.get("objective_capped"):
+                    cap_note = " (tope legal 12 mensualidades aplicado)"
+                lines.append(f"- {label}: {_eur(amounts[key])}{cap_note}")
+        if amounts["months_pre"] is not None or amounts["months_post"] is not None:
+            lines.append(
+                f"- Antigüedad computada (reforma 12/02/2012): "
+                f"{amounts['months_pre'] or 0} meses tramo 45 días/año y "
+                f"{amounts['months_post'] or 0} meses tramo 33 días/año.")
         lines.append(f"- Desglose completo: {PEND.format('revisar desglose y topes')}.")
     else:
         lines.append(PEND.format(
@@ -140,7 +173,7 @@ def _render(kind, matter, analysis, calc, documents, citations):
         lines.append(f"- {PEND.format('conseguir: ' + doc)}")
     lines += ["", "## SUPLICO", ""]
     if kind == "demanda_despido":
-        amount = (calc or {}).get("result", {}).get("unfair_dismissal")
+        amount = amounts.get("unfair_dismissal")
         lines.append("SUPLICO AL JUZGADO: admita esta demanda y dicte "
                      "sentencia declarando la improcedencia o, en su caso, "
                      "nulidad del despido, condenando a la demandada a "

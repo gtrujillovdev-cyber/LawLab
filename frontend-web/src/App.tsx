@@ -94,7 +94,8 @@ export default function App() {
           <button className={view === 'mensajes' ? 'nav active' : 'nav'} onClick={() => setView('mensajes')}>Mensajes{dash?.unread_count ? ` (${dash.unread_count})` : ''}</button>
           <details className="more-nav"><summary>Más</summary>
             <div className="more-menu">
-              {([['tablero','Expedientes'],['plazos','Plazos'],['clientes','Clientes'],
+              {([['tablero','Expedientes'],['escritos','Escritos'],['triaje','Triaje de entrada'],
+                 ['plazos','Plazos'],['clientes','Clientes'],
                  ['legislacion','Legislación'],['informes','Informes'],['hoy','Resumen del día'],
                  ...((user.role === 'abogado' || user.role === 'administracion')
                    ? [['privacidad','Privacidad'] as const] : [])] as const)

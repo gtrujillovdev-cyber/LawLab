@@ -89,3 +89,33 @@ def test_decide_permissions_version_export_isolation(client):
         assert res.status_code == 200
         if magic:
             assert res.content.startswith(magic)
+
+
+def test_draft_renders_confirmed_severance_amounts_and_numbered_facts(client):
+    abogado = _login(client, "abogado@demo.lawlab")
+    matter = client.post("/api/v2/matters", headers=abogado, json={
+        "title": "Despido con cálculo confirmado (ficticio)",
+        "matter_type": "despido",
+    }).json()
+    calc_res = client.post(
+        f"/api/v2/matters/{matter['id']}/calculations/despido",
+        headers=abogado,
+        json={"start_date": "2010-01-01", "end_date": "2026-01-01",
+              "monthly_salary": 2250, "confirmed": True})
+    assert calc_res.status_code == 201, calc_res.text
+    calc = calc_res.json()
+    expected_unfair = f"{calc['result']['improcedente']['final']:,.2f} €" \
+        .replace(",", "X").replace(".", ",").replace("X", ".")
+    expected_obj = f"{calc['result']['objetivo']['final']:,.2f} €" \
+        .replace(",", "X").replace(".", ",").replace("X", ".")
+
+    created = client.post(f"/api/v2/matters/{matter['id']}/drafts/generate",
+                          headers=abogado)
+    assert created.status_code == 201, created.text
+    demanda = next(d for d in created.json() if d["kind"] == "demanda_despido")
+    body = demanda["body"]
+    assert f"Indemnización improcedente: {expected_unfair}" in body
+    assert f"Indemnización objetivo: {expected_obj}" in body
+    assert "tramo 45 días/año" in body and "tramo 33 días/año" in body
+    assert f"indemnizar con {expected_unfair}" in body
+    assert "3. Conciliación previa:" in body

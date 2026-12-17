@@ -33,7 +33,7 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
 
   return (
     <div className="stack">
-      <button className="ghost" onClick={onBack}>← Volver al tablero</button>
+      <button className="ghost" onClick={onBack}>← Volver</button>
       <section className="panel matter-head">
         <div>
           <span className="ref">{matter.reference}</span>
@@ -171,20 +171,34 @@ export default function MatterDetail({ id, user, onBack, onChanged }: {
           {(matter.documents ?? []).map((doc) => (
             <article key={doc.id} className="doc">
               <strong>{doc.title}</strong>
-              <span className="muted"> {doc.kind}</span>
+              <span className="muted"> {doc.kind} · {doc.visibility === 'cliente' ? 'visible para cliente' : 'interno'}</span>
               <ul>
                 {doc.versions.map((v) => (
                   <li key={v.id}>v{v.version} · {v.filename || 'sin nombre'} ·{' '}
                     {v.size_bytes} B · sha256 {v.sha256.slice(0, 10)}… ·{' '}
-                    {new Date(v.created_at).toLocaleString('es-ES')}</li>
+                    {new Date(v.created_at).toLocaleString('es-ES')}{' '}
+                    <button className="text-link" type="button" onClick={() =>
+                      act(() => api.downloadDocumentVersion(doc.id, v.version, v.filename || `${doc.title}-v${v.version}`))}>
+                      Descargar
+                    </button>
+                  </li>
                 ))}
               </ul>
-              <VersionForm onSubmit={(content) =>
-                act(() => api.addVersion(doc.id, { filename: 'nueva-version.txt', content_text: content }))} />
+              {canWrite && (
+                <VersionForm
+                  onSubmitText={(content) =>
+                    act(() => api.addVersion(doc.id, { filename: 'nueva-version.txt', content_text: content }))}
+                  onSubmitFile={(file) => act(() => api.uploadDocumentVersion(doc.id, file))} />
+              )}
             </article>
           ))}
           {(matter.documents ?? []).length === 0 && <p className="muted">Sin documentos.</p>}
-          <DocumentForm onSubmit={(data) => act(() => api.addDocument(id, data))} />
+          {canWrite && (
+            <DocumentForm
+              onSubmitText={(data) => act(() => api.addDocument(id, data))}
+              onSubmitFile={(file, title, visibility) =>
+                act(() => api.uploadDocument(id, file, '', visibility, title))} />
+          )}
         </section>
       )}
 
@@ -232,34 +246,67 @@ function ActivityForm({ onSubmit }: { onSubmit: (d: Record<string, unknown>) => 
   );
 }
 
-function DocumentForm({ onSubmit }: { onSubmit: (d: Record<string, unknown>) => void }) {
+function DocumentForm({ onSubmitText, onSubmitFile }: {
+  onSubmitText: (d: Record<string, unknown>) => void;
+  onSubmitFile: (file: File, title: string, visibility: string) => void;
+}) {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [visibility, setVisibility] = useState<'interno' | 'cliente'>('interno');
   return (
     <form className="form" onSubmit={(e) => {
       e.preventDefault();
-      onSubmit({ title, kind: 'otro', filename: 'documento.txt', content_text: content });
+      if (file) {
+        onSubmitFile(file, title, visibility);
+        setFile(null); setTitle(''); setContent('');
+        return;
+      }
+      onSubmitText({ title, kind: 'otro', filename: 'documento.txt', content_text: content, visibility });
       setTitle(''); setContent('');
     }}>
       <h3>Añadir documento</h3>
       <input placeholder="Título del documento" value={title}
-        onChange={(e) => setTitle(e.target.value)} required />
-      <textarea placeholder="Texto del documento (demo; subida de archivos en fase 2)"
-        value={content} onChange={(e) => setContent(e.target.value)} />
-      <button className="primary" type="submit">Guardar como v1</button>
+        onChange={(e) => setTitle(e.target.value)} required={!file} />
+      <label>Archivo (PDF, imagen, DOCX… máx. 15 MB)
+        <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      </label>
+      {!file && (
+        <textarea placeholder="O pega texto/nota documental (si no adjuntas archivo)"
+          value={content} onChange={(e) => setContent(e.target.value)} />
+      )}
+      <label>Visibilidad
+        <select value={visibility} onChange={(e) => setVisibility(e.target.value as 'interno' | 'cliente')}>
+          <option value="interno">Interno del despacho</option>
+          <option value="cliente">Visible para el cliente en su portal</option>
+        </select>
+      </label>
+      <button className="primary" type="submit" disabled={!file && !title.trim()}>
+        {file ? 'Subir archivo como v1' : 'Guardar como v1'}
+      </button>
     </form>
   );
 }
 
-function VersionForm({ onSubmit }: { onSubmit: (content: string) => void }) {
+function VersionForm({ onSubmitText, onSubmitFile }: {
+  onSubmitText: (content: string) => void;
+  onSubmitFile: (file: File) => void;
+}) {
   const [content, setContent] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   return (
     <form className="inline-form" onSubmit={(e) => {
-      e.preventDefault(); onSubmit(content); setContent('');
+      e.preventDefault();
+      if (file) { onSubmitFile(file); setFile(null); return; }
+      if (!content.trim()) return;
+      onSubmitText(content); setContent('');
     }}>
-      <input placeholder="Texto de la nueva versión" value={content}
-        onChange={(e) => setContent(e.target.value)} required />
-      <button type="submit">Nueva versión</button>
+      <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      {!file && (
+        <input placeholder="O texto de la nueva versión" value={content}
+          onChange={(e) => setContent(e.target.value)} />
+      )}
+      <button type="submit" disabled={!file && !content.trim()}>Nueva versión</button>
     </form>
   );
 }

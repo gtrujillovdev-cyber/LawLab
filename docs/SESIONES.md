@@ -323,3 +323,11 @@
   honestos antes de datos reales. Sin afirmar cumplimiento absoluto.
 - Escritos PDF/DOCX formato juzgado A4/Times/paginación, ampliación y
   otrosí. Detalle en docs/BIENVENIDA-CUMPLIMIENTO-ESCRITOS.md.
+
+## 17 dic 2026 — Revisión cruzada de triaje, escritos con cálculo real y descarga segura (Gemini/Antigravity)
+- Rama `feat/pre-demo-rafael` (sin tocar `main`, sin push ni envíos; solo datos ficticios).
+- Revisión cruzada de `firm/triage.py`: corregidos falsos positivos por subcadena (`ere` en «derecho»/«quiere»), matching de documentos entregados (`parte de baja` y stop-words), regex de salario con símbolo `€` al final de frase y deduplicación de `chronology_proposed`.
+- Redacción (`firm/drafting.py`): corregido el mapeo del cálculo confirmado (`improcedente.final`/`objetivo.final` de `calculator.py`, antes buscaba claves inexistentes y no volcaba importes ni en CÁLCULO ni en SUPLICO) y numeración consecutiva de hechos.
+- Documentos (`store.py`, `router.py`, `MatterDetail.tsx`, `Communications.tsx`, `api.ts`): descarga segura auditada por versión (`GET /api/v2/documents/{id}/versions/{v}/download`) con aislamiento por tenant, visibilidad cliente/interno, `X-Content-Type-Options: nosniff` y defensa contra path traversal; subida binaria/versiones desde el expediente y descarga desde el portal cliente.
+- Flujo «Para firmar» (`SignQueue.tsx`, `App.tsx`): conservar respuesta editada al aprobar triaje, export PDF/DOCX/MD desde «Para firmar», simulador WhatsApp movido fuera del detalle anidado y vistas «Escritos» y «Triaje de entrada» accesibles en el menú «Más».
+- Verificación: 80 tests en verde (`pytest -q`, +3 nuevos tests de regresión/integración) y `npm run build` OK (`tsc -b && vite build`).

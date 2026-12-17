@@ -107,3 +107,36 @@ def test_client_triage_is_safe_and_lawyer_sees_cited_file(client):
     assert matter["status"] == "estudio"
     assert any(t["source"] == "triaje" for t in matter["tasks"])
     assert matter["document_requests"]
+
+
+def test_triage_cross_review_regressions():
+    # "derecho"/"quiere"/"referencia" no deben activar la clave "ere" de despido.
+    res = triage.classify(
+        "Quiero saber si tengo derecho a pedir copia de mi contrato y "
+        "referencia de convenio aplicable.")
+    assert res["category"] == "convenio_contrato"
+    assert "despido" not in res["scores"]
+
+    # "ere" como palabra completa sí cuenta para despido.
+    res_ere = triage.classify("La empresa ha anunciado un ERE en la planta.")
+    assert res_ere["category"] == "despido"
+
+    # missing_documents reconoce "parte de baja" (4 letras) y no se engaña con "estaba".
+    missing_with_baja = triage.missing_documents("despido", ["parte de baja"])
+    assert not any("baja/alta" in d for d in missing_with_baja)
+    missing_with_noise = triage.missing_documents("despido", ["estaba en casa"])
+    assert any("baja/alta" in d for d in missing_with_noise)
+
+    # Salario con símbolo € al final de frase o con decimales.
+    facts1 = triage.extract_facts("Cobro 1.850,50 €.", {})
+    assert facts1["monthly_salary_proposed"] == 1850.5
+    facts2 = triage.extract_facts("Salario mensual 1900€ netos", {})
+    assert facts2["monthly_salary_proposed"] == 1900.0
+
+    # Cronología propuesta sin fechas duplicadas cuando event_date aparece en el texto.
+    facts3 = triage.extract_facts(
+        "El 10/12/2026 me entregaron la carta y el 12/12/2026 firmé no conforme.",
+        {"event_date": "2026-12-10"})
+    dates = [c["date"] for c in facts3["chronology_proposed"]]
+    assert dates.count("2026-12-10") == 1
+    assert "2026-12-12" in dates

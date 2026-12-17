@@ -479,6 +479,40 @@ def get_document(conn, firm_id, document_id) -> Optional[dict]:
         (firm_id, document_id)))
 
 
+def get_document_version(conn, firm_id: str, document_id: str,
+                         version: int) -> Optional[dict]:
+    return _one(conn.execute(
+        "SELECT v.*, d.matter_id, d.visibility, d.title "
+        "FROM document_versions v "
+        "JOIN matter_documents d ON d.id=v.document_id "
+        "WHERE d.firm_id=? AND v.document_id=? AND v.version=?",
+        (firm_id, document_id, version)))
+
+
+def _safe_download_name(name: str, default: str = "documento.txt") -> str:
+    raw = Path((name or "").replace("\r", "").replace("\n", "")).name.strip()
+    cleaned = "".join(c if c.isalnum() or c in "._- " else "_" for c in raw).strip(" .")
+    return cleaned[:120] or default
+
+
+def read_document_version_bytes(version_row: dict) -> tuple[bytes, str, str]:
+    """Lee bytes seguros de una versión (archivo binario o texto) evitando path traversal."""
+    storage_path = (version_row.get("storage_path") or "").strip()
+    if storage_path:
+        base = upload_dir().resolve()
+        target = (base / storage_path).resolve()
+        if not target.is_relative_to(base) or not target.is_file():
+            raise FileNotFoundError("Archivo de versión no encontrado.")
+        raw = target.read_bytes()
+        media_type = (version_row.get("content_type") or "").strip() or "application/octet-stream"
+        filename = _safe_download_name(version_row.get("filename") or "", f"doc-v{version_row['version']}.bin")
+        return raw, media_type, filename
+    raw = (version_row.get("content_text") or "").encode("utf-8")
+    media_type = (version_row.get("content_type") or "").strip() or "text/plain; charset=utf-8"
+    filename = _safe_download_name(version_row.get("filename") or "", f"doc-v{version_row['version']}.txt")
+    return raw, media_type, filename
+
+
 def add_document_version(conn, firm_id, document_id, user_id, filename="",
                          content_text="", content_bytes=None,
                          content_type="") -> Optional[dict]:

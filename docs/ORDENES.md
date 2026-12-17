@@ -8,8 +8,7 @@ registrar el resultado en `SESIONES.md`.
 - [ ] Demo a Rafael con `docs/DEMO-RAFAEL.md` (invitación lista, no enviada;
       enviar solo con OK de Gabriel) y recoger su validación de plazos,
       manual y triaje.
-- [ ] Push de `main` (9 commits locales) solo con OK de Gabriel.
-- [ ] Revisión cruzada del triaje de entrada por el agente que no lo ejecutó.
+- [ ] Revisar y mergear rama `feat/pre-demo-rafael` mediante PR tras OK de Gabriel.
 - [ ] Ruta producción multi-despacho: Postgres + objetos S3 + cola + TLS +
       copias cifradas externas, cuando Rafael valide y Gabriel lo apruebe.
 - [ ] Resto de normas BOE del inventario y búsqueda semántica, si aporta.
@@ -22,6 +21,9 @@ registrar el resultado en `SESIONES.md`.
       histórico o resumir); exports muertos del frontend sin auditar.
 
 ## Cumplidas
+- [x] Revisión cruzada del triaje de entrada + corrección de escritos con
+      cálculo confirmado, descarga segura de documentos y pulido «Para firmar»
+      (Gemini/Antigravity, 17 dic 2026, rama `feat/pre-demo-rafael`, 80 tests).
 - [x] Auditoría y replanteamiento desde Drive; lógica de negocio extraída.
 - [x] Fases 1-5 arquitectura v2 (núcleo, plazos, IA citada, portal, escala).
 - [x] Manual de Rafa ingerido como conocimiento interno citado.

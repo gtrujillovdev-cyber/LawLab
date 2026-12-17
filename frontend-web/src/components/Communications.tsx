@@ -132,9 +132,21 @@ function ClientMatter({ id, user, onOpen }: { id: string; user: User; onOpen: (i
         {error && <p className="error">{error}</p>}
       </form>
       <h4>Sus documentos ({(m.documents ?? []).length})</h4>
-      {(m.documents ?? []).map((d) => (
-        <p key={d.id} className="small">{d.title} · v{d.versions[0]?.version ?? 1} · {d.versions[0]?.filename}</p>
-      ))}
+      {(m.documents ?? []).map((d) => {
+        const latest = d.versions[0];
+        return (
+          <p key={d.id} className="small">
+            {d.title} · v{latest?.version ?? 1} · {latest?.filename}{' '}
+            {latest && (
+              <button className="text-link" type="button" onClick={() =>
+                api.downloadDocumentVersion(d.id, latest.version, latest.filename || d.title)
+                  .catch((err) => setError(err instanceof Error ? err.message : 'Error'))}>
+                Descargar
+              </button>
+            )}
+          </p>
+        );
+      })}
       <button onClick={() => onOpen(id)}>Ver mensajes del expediente</button>
       <span className="muted small">Usuario: {user.email}</span>
     </section>
